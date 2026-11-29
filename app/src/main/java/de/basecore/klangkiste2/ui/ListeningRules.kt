@@ -3,7 +3,9 @@ package de.basecore.klangkiste2.ui
 import android.app.TimePickerDialog
 import android.content.Context
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -38,17 +40,30 @@ internal data class QuietRuleText(val start: String, val end: String, val days: 
     }
 }
 
+internal fun applyDailyLimit(values: List<Int>, previous: Set<Int>, days: Set<Int>, minutes: Int): ArrayList<Int> {
+    require(values.size == 7 && minutes >= 0 && previous.all { it in allDays })
+    require(days.all { it in allDays && (it in previous || values[it - 1] == 0) })
+    return ArrayList(values.mapIndexed { index, value ->
+        when (index + 1) {
+            in days -> minutes
+            in previous -> 0
+            else -> value
+        }
+    })
+}
+
 private fun asClock(value: String): LocalTime? =
     runCatching { LocalTime.parse(value) }.getOrNull()?.takeIf { it.format(clockFormat) == value }
 
 private fun validTimes(start: String, end: String): Boolean = asClock(start) != null && asClock(end) != null && start != end
 private fun dayMask(days: Set<Int>) = days.fold(0) { mask, day -> mask or (1 shl day) }
 private fun selectedDays(mask: Int) = allDays.filter { (mask and (1 shl it)) != 0 }.toSet()
+private fun daysLabel(days: Set<Int>) = days.sorted().joinToString(" · ") { dayLabels[it - 1] }
 private fun quietLabel(line: String): String = QuietRuleText.decode(line)?.let { rule ->
-    "${rule.days.sorted().joinToString(" · ") { dayLabels[it - 1] }}  |  ${rule.start}–${rule.end}"
+    "${daysLabel(rule.days)}  |  ${rule.start}–${rule.end}"
 } ?: "Gespeicherte Ruhezeit prüfen"
+private fun limitLabel(minutes: Int, days: Set<Int>) = "${daysLabel(days)}  |  $minutes Min. pro Tag"
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ListeningRules() {
     val context = LocalContext.current
@@ -62,35 +77,51 @@ internal fun ListeningRules() {
     var end by rememberSaveable { mutableStateOf(storedWindow.substringAfter('-', "19:30")) }
     var quiet by rememberSaveable { mutableStateOf(prefs.getString("quiet", "").orEmpty()) }
     var fade by rememberSaveable { mutableStateOf(prefs.getInt("fade_seconds", 20).toString()) }
-    var limits by rememberSaveable { mutableStateOf(ArrayList((1..7).map { prefs.getInt("limit_$it", 0).toString() })) }
-    var limitMask by rememberSaveable { mutableIntStateOf(1 shl now.dayOfWeek.value) }
-    var limitInput by rememberSaveable { mutableStateOf("") }
+    var limits by rememberSaveable { mutableStateOf(ArrayList((1..7).map { prefs.getInt("limit_$it", 0) })) }
     var editing by rememberSaveable { mutableIntStateOf(-2) }
     var deleting by rememberSaveable { mutableIntStateOf(-1) }
+    var editingLimit by rememberSaveable { mutableIntStateOf(-1) }
+    var deletingLimit by rememberSaveable { mutableIntStateOf(0) }
     var status by rememberSaveable { mutableStateOf("") }
+    fun markChanged() { status = "Änderungen noch nicht gespeichert." }
     LaunchedEffect(Unit) { while (true) { delay(1000); now = ZonedDateTime.now() } }
     val used = ledger.listenedMs(now)
     val limit = remember(now.dayOfWeek, revision) { prefs.getInt("limit_${now.dayOfWeek.value}", 0) }
     val lines = quiet.lines().filter { it.isNotBlank() }
-    val limitDays = selectedDays(limitMask)
-    val limitValues = limitDays.map { limits[it - 1] }.distinct()
+    val limitGroups = allDays.filter { limits[it - 1] > 0 }.groupBy { limits[it - 1] }
     if (editing != -2) {
         key(editing) {
             QuietEditor(lines.getOrNull(editing)?.let(QuietRuleText.Companion::decode), editing >= 0, { editing = -2 }) { rule ->
                 quiet = lines.toMutableList().apply { if (editing < 0) add(rule.encode()) else set(editing, rule.encode()) }.joinToString("\n")
                 editing = -2
-                status = "Änderungen noch nicht gespeichert."
+                markChanged()
             }
         }
     }
     lines.getOrNull(deleting)?.let { line ->
-        AlertDialog(onDismissRequest = { deleting = -1 }, title = { Text("Ruhezeit löschen?") }, text = { Text(quietLabel(line)) },
-            confirmButton = { TextButton(onClick = {
-                quiet = lines.toMutableList().apply { removeAt(deleting) }.joinToString("\n")
-                deleting = -1
-                status = "Änderungen noch nicht gespeichert."
-            }) { Text("Löschen", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { deleting = -1 }) { Text("Abbrechen") } })
+        DeleteRuleDialog("Ruhezeit löschen?", quietLabel(line), { deleting = -1 }) {
+            quiet = lines.toMutableList().apply { removeAt(deleting) }.joinToString("\n")
+            deleting = -1
+            markChanged()
+        }
+    }
+    if (editingLimit >= 0) {
+        key(editingLimit) {
+            val previous = limitGroups[editingLimit].orEmpty().toSet()
+            val available = allDays.filter { it in previous || limits[it - 1] == 0 }.toSet()
+            LimitEditor(editingLimit, previous, available, { editingLimit = -1 }) { days, minutes ->
+                limits = applyDailyLimit(limits, previous, days, minutes)
+                editingLimit = -1
+                markChanged()
+            }
+        }
+    }
+    limitGroups[deletingLimit]?.toSet()?.let { days ->
+        DeleteRuleDialog("Hörzeitlimit löschen?", limitLabel(deletingLimit, days), { deletingLimit = 0 }) {
+            limits = applyDailyLimit(limits, days, emptySet(), 0)
+            deletingLimit = 0
+            markChanged()
+        }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         RuleNote("Heute gehört: ${durationLabel(used)}")
@@ -98,54 +129,31 @@ internal fun ListeningRules() {
         HorizontalDivider()
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Wiedergabezeit begrenzen", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            Switch(hasWindow, { hasWindow = it; status = "" })
+            Switch(hasWindow, { hasWindow = it; markChanged() })
         }
-        if (hasWindow) TimeFields(start, end, { start = it }, { end = it })
+        if (hasWindow) TimeFields(start, end, { start = it; markChanged() }, { end = it; markChanged() })
         HorizontalDivider()
         Text("Ruhezeiten", style = MaterialTheme.typography.titleSmall)
         if (lines.isEmpty()) RuleNote("Keine Ruhezeiten eingestellt.")
-        lines.forEachIndexed { index, line ->
-            OutlinedCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    Text(quietLabel(line), style = MaterialTheme.typography.bodyMedium)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TextButton(onClick = { editing = index }) { Text("Bearbeiten") }
-                        TextButton(onClick = { deleting = index }) { Text("Löschen", color = MaterialTheme.colorScheme.error) }
-                    }
-                }
-            }
-        }
+        lines.forEachIndexed { index, line -> RuleRow(quietLabel(line), { editing = index }, { deleting = index }) }
         OutlinedButton(onClick = { editing = -1 }) { Text("Ruhezeit hinzufügen") }
         HorizontalDivider()
-        Text("Hörzeitlimit", style = MaterialTheme.typography.titleSmall)
-        DayChips(limitDays, onToggle = { limitMask = limitMask xor (1 shl it) }, onAll = { limitMask = it })
-        RuleNote(when {
-            limitDays.isEmpty() -> "Wähle mindestens einen Tag."
-            limitValues.size > 1 -> "Die ausgewählten Tage haben unterschiedliche Limits."
-            limitValues.single() == "0" -> "Aktuell: unbegrenzt"
-            else -> "Aktuell: ${limitValues.single()} Min."
-        })
-        OutlinedTextField(limitInput, { value -> limitInput = value.filter { it in '0'..'9' } }, singleLine = true,
-            label = { Text("Neues Limit · Minuten") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-        RuleNote("0 = unbegrenzt")
-        OutlinedButton(enabled = limitDays.isNotEmpty() && limitInput.toIntOrNull() != null, onClick = {
-            limits = ArrayList(limits).apply { limitDays.forEach { set(it - 1, limitInput) } }
-            limitInput = ""
-            status = "Änderungen noch nicht gespeichert."
-        }) { Text("Für ausgewählte Tage übernehmen") }
-        OutlinedTextField(fade, { fade = it.filter { c -> c in '0'..'9' } }, singleLine = true, label = { Text("Abblenden · Sekunden") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+        Text("Hörzeitlimits", style = MaterialTheme.typography.titleSmall)
+        if (limitGroups.isEmpty()) RuleNote("Keine Hörzeitlimits eingestellt.")
+        limitGroups.forEach { (minutes, days) ->
+            RuleRow(limitLabel(minutes, days.toSet()), { editingLimit = minutes }, { deletingLimit = minutes })
+        }
+        OutlinedButton(onClick = { editingLimit = 0 }) { Text("Hörzeitlimit hinzufügen") }
+        OutlinedTextField(fade, { fade = it.filter { c -> c in '0'..'9' }; markChanged() }, singleLine = true, label = { Text("Abblenden · Sekunden") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
         Button(onClick = {
-            val minutes = limits.map { it.toIntOrNull() }
             val seconds = fade.toIntOrNull()
             status = when {
-                limitInput.isNotEmpty() -> "Übernimm zuerst das neue Limit oder leere das Feld."
                 hasWindow && !validTimes(start, end) -> "Wähle zwei unterschiedliche Uhrzeiten."
-                minutes.any { it == null || it < 0 } -> "Prüfe die Hörzeitlimits für alle Tage."
                 seconds == null || seconds !in 0..300 -> "Abblenden: 0 bis 300 Sekunden eingeben."
                 else -> {
                     val edit = prefs.edit().putString("quiet", quiet).putInt("fade_seconds", seconds)
                     if (hasWindow) edit.putString("allowed", "$start-$end") else edit.remove("allowed")
-                    minutes.forEachIndexed { i, value -> edit.putInt("limit_${i + 1}", requireNotNull(value)) }
+                    limits.forEachIndexed { i, value -> edit.putInt("limit_${i + 1}", value) }
                     edit.apply()
                     revision++
                     "Wiedergaberegeln gespeichert."
@@ -156,32 +164,77 @@ internal fun ListeningRules() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RuleRow(label: String, onEdit: () -> Unit, onDelete: () -> Unit) {
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = onEdit) { Text("Bearbeiten") }
+                TextButton(onClick = onDelete) { Text("Löschen", color = MaterialTheme.colorScheme.error) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeleteRuleDialog(title: String, label: String, onDismiss: () -> Unit, onDelete: () -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) }, text = { Text(label) },
+        confirmButton = { TextButton(onClick = onDelete) { Text("Löschen", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } })
+}
+
+@Composable
+private fun RuleEditorDialog(title: String, enabled: Boolean, onDismiss: () -> Unit, onApply: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(title, style = MaterialTheme.typography.titleMedium) },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp), content = content) },
+        confirmButton = { TextButton(enabled = enabled, onClick = onApply) { Text("Übernehmen") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } })
+}
+
 @Composable
 private fun QuietEditor(rule: QuietRuleText?, existing: Boolean, onDismiss: () -> Unit, onApply: (QuietRuleText) -> Unit) {
     var start by rememberSaveable { mutableStateOf(rule?.start ?: "22:00") }
     var end by rememberSaveable { mutableStateOf(rule?.end ?: "07:00") }
     var mask by rememberSaveable { mutableIntStateOf(dayMask(rule?.days.orEmpty())) }
     val days = selectedDays(mask)
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (existing) "Ruhezeit bearbeiten" else "Neue Ruhezeit", style = MaterialTheme.typography.titleMedium) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TimeFields(start, end, { start = it }, { end = it })
-                Text("Starttage auswählen", style = MaterialTheme.typography.titleSmall)
-                DayChips(days, onToggle = { mask = mask xor (1 shl it) }, onAll = { mask = it })
-                if (start > end) RuleNote("Endet am nächsten Morgen.")
-                if (start == end) RuleNote("Start und Ende müssen verschieden sein.")
-            }
-        }, confirmButton = { TextButton(enabled = days.isNotEmpty() && validTimes(start, end), onClick = { onApply(QuietRuleText(start, end, days)) }) { Text("Übernehmen") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } })
+    RuleEditorDialog(if (existing) "Ruhezeit bearbeiten" else "Neue Ruhezeit", days.isNotEmpty() && validTimes(start, end),
+        onDismiss, { onApply(QuietRuleText(start, end, days)) }) {
+        TimeFields(start, end, { start = it }, { end = it })
+        Text("Starttage auswählen", style = MaterialTheme.typography.titleSmall)
+        DayChips(days, allDays) { mask = dayMask(it) }
+        if (start > end) RuleNote("Endet am nächsten Morgen.")
+        if (start == end) RuleNote("Start und Ende müssen verschieden sein.")
+    }
+}
+
+@Composable
+private fun LimitEditor(current: Int, previous: Set<Int>, available: Set<Int>, onDismiss: () -> Unit, onApply: (Set<Int>, Int) -> Unit) {
+    var input by rememberSaveable { mutableStateOf(if (current > 0) current.toString() else "") }
+    var mask by rememberSaveable { mutableIntStateOf(dayMask(previous)) }
+    val days = selectedDays(mask)
+    val minutes = input.toIntOrNull()?.takeIf { it > 0 }
+    RuleEditorDialog(if (current > 0) "Hörzeitlimit bearbeiten" else "Neues Hörzeitlimit", days.isNotEmpty() && minutes != null,
+        onDismiss, { minutes?.let { onApply(days, it) } }) {
+        Text("Wochentage auswählen", style = MaterialTheme.typography.titleSmall)
+        DayChips(days, available) { mask = dayMask(it) }
+        if (available != allDays) RuleNote("Ausgegraute Tage haben bereits ein anderes Limit.")
+        OutlinedTextField(input, { value -> input = value.filter { it in '0'..'9' } }, singleLine = true,
+            label = { Text("Minuten pro Tag") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DayChips(days: Set<Int>, onToggle: (Int) -> Unit, onAll: (Int) -> Unit) {
+private fun DayChips(days: Set<Int>, available: Set<Int>, onChange: (Set<Int>) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        FilterChip(selected = days == allDays, onClick = { onAll(if (days == allDays) 0 else dayMask(allDays)) }, label = { Text("Alle") })
+        FilterChip(selected = available.isNotEmpty() && days == available, enabled = available.isNotEmpty(),
+            onClick = { onChange(if (days == available) emptySet() else available) }, label = { Text("Alle") })
         dayLabels.forEachIndexed { index, label ->
-            FilterChip(selected = index + 1 in days, onClick = { onToggle(index + 1) }, label = { Text(label) })
+            val day = index + 1
+            FilterChip(selected = day in days, enabled = day in available,
+                onClick = { onChange(if (day in days) days - day else days + day) }, label = { Text(label) })
         }
     }
 }
