@@ -60,6 +60,7 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
     val volume by vm.volume.collectAsState()
     val sleepSeconds by vm.sleepSeconds.collectAsState()
     val dailySeconds = if (childMode) remainingListeningSeconds() else null
+    val notice = if (childMode) rememberChildListeningNotice(playing, volume) else null
     val preferences = rememberKidsLibraryPreferences()
     val showDice = childMode && preferences.randomEnabled
     val title = active?.track?.title ?: "Bereit zum Spielen!"
@@ -119,13 +120,20 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
                     Box(Modifier.size(coverSize).shadow(8.dp, coverShape).clip(coverShape).background(Gray).border(3.dp, Color.White, coverShape)) {
                         CoverArt(active?.track?.coverUri, Modifier.fillMaxSize(), title)
                     }
+                    notice?.message?.let { message ->
+                        Text(message, Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(15.dp)).padding(10.dp),
+                            color = Navy, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, fontSize = 18.sp)
+                    }
                     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 5.dp), contentAlignment = Alignment.Center) {
                         val playSize = (maxWidth * .29f).coerceIn(60.dp, 100.dp)
                         val sideSize = (maxWidth * .19f).coerceIn(48.dp, 70.dp)
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             RoundControl(Icons.Default.Remove, "Leiser", sideSize, if (colorful) Color(0xFFF1C40F) else Gray, Navy) { vm.adjustVolume(-.1f) }
-                            RoundControl(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "Pause" else "Wiedergabe", playSize, if (childMode) Red else Green, Color.White, vm::togglePlay)
-                            RoundControl(Icons.Default.Add, "Lauter", sideSize, if (colorful) Red else Gray, if (colorful) Color.White else Navy) { vm.adjustVolume(.1f) }
+                            RoundControl(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "Pause" else "Wiedergabe", playSize, if (childMode) Red else Green, Color.White) {
+                                if (!playing) notice?.onPlayAttempt(volume)
+                                vm.togglePlay()
+                            }
+                            RoundControl(Icons.Default.Add, "Lauter", sideSize, if (colorful) Red else Gray, Navy) { vm.adjustVolume(.1f) }
                         }
                     }
                     LinearProgressIndicator(progress = { volumeLevel }, modifier = Modifier.fillMaxWidth(.84f).height(16.dp).clip(CircleShape)
