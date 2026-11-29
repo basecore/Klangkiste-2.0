@@ -9,8 +9,9 @@ KlangKiste 2.0 ist eine native Android-Neuentwicklung auf Basis der Ideen, Gesta
 ## APK herunterladen
 
 1. Öffne [GitHub Releases](https://github.com/basecore/Klangkiste-2.0/releases). Wähle die reguläre Veröffentlichung, sobald verfügbar, und lade die `.apk` unter **Assets** herunter. Ein Eintrag mit „Pre-release“ ist eine Vorschau. Die automatisch erzeugten Quellcode-Archive sind keine Installationsdateien.
-2. Öffne die APK auf dem Gerät. Erlaube bei Bedarf die Installation aus dieser Quelle nur der dafür verwendeten vertrauenswürdigen App.
-3. Vor dem Wechsel von einer Debug-Vorschau auf eine anders signierte APK: JSON exportieren und Audiodateien separat sichern. Bei abweichender Signatur ist kein direktes Update möglich. Eine Deinstallation löscht die App-Daten, auch intern kopierte Medien. Hinweise: [Datenmigration](docs/DATA-MIGRATION.md).
+2. Die aktuelle Debug-Vorschau ist [v2.0.0-preview.4](https://github.com/basecore/Klangkiste-2.0/releases/tag/v2.0.0-preview.4). Dort steht die APK [KlangKiste-2.0-v2.0.0-preview.4-debug.apk](https://github.com/basecore/Klangkiste-2.0/releases/download/v2.0.0-preview.4/KlangKiste-2.0-v2.0.0-preview.4-debug.apk) als Asset bereit.
+3. Öffne die APK auf dem Gerät. Erlaube bei Bedarf die Installation aus dieser Quelle nur der dafür verwendeten vertrauenswürdigen App.
+4. Vor dem Wechsel von einer Debug-Vorschau auf eine anders signierte APK: JSON exportieren und Audiodateien separat sichern. Bei abweichender Signatur ist kein direktes Update möglich. Eine Deinstallation löscht die App-Daten, auch intern kopierte Medien. Hinweise: [Datenmigration](docs/DATA-MIGRATION.md).
 
 Voraussetzungen: Android 8.0 (API 26) oder neuer; Zielversion Android 15 (API 35). Die Mindestversion ist keine Garantie für jedes Gerätemodell. NFC ist optional; dafür brauchst du ein Gerät mit aktiviertem NFC und einen passenden Tag.
 
@@ -78,6 +79,7 @@ Die folgenden Ideen sind noch nicht umgesetzt. Reihenfolge und Machbarkeit sind 
 
 ### Oberfläche und Personalisierung
 
+- **Eigene MP3-Ansagen aufnehmen:** Im Elternbereich die Ansagen für Ruhezeit, aufgebrauchtes Hörzeitlimit, Gute Nacht und maximale Lautstärke selbst aufnehmen, anhören, ersetzen und auf die Standardtexte zurücksetzen. Die vier vorgesehenen Ansagen sind: „Jetzt ist Ruhezeit.“, „Deine Hörzeit für heute ist aufgebraucht.“, „Das war die letzte Geschichte für heute. Jetzt ist Schlafenszeit. Gute Nacht.“ und „Das ist die maximale Lautstärke.“ Die Aufnahmen bleiben lokal auf dem Gerät, werden in der JSON-Sicherung berücksichtigt und funktionieren auch ohne MP3-Dateien. Vor der Umsetzung sind Mikrofonberechtigung, Aufnahmequalität, Speicherplatz und Datenschutz zu prüfen.
 - **Anklickbare Farbpalette:** Die Hintergrundfarbe aus Farbfeldern mit Vorschau auswählen, statt einen Hexcode eingeben zu müssen. Das Hexfeld kann für exakte Farben bleiben.
 - **Eigene und importierbare Designs:** Tastenfarben und Hintergrund kombinieren und als Theme speichern. Denkbar sind ein Prinzessinnen-Design in Pink, Lila und Rosa oder ein blaues Design mit passendem Hintergrund. Community-Themes sollen sich separat erstellen und importieren lassen; geschützte Bilder nur bei geklärten Bildrechten.
 - **Optionale CoverFlow-Ansicht:** Wie beim früheren iPod horizontal durch große Hörspielcover blättern, zusätzlich zur bestehenden Bibliotheksansicht.
