@@ -1,7 +1,7 @@
 name: Android Debug APK
 on:
   push:
-    branches: ["main", "master", "feat/pwa-ui-refresh"]
+    branches: ["main", "master", "feat/pwa-ui-refresh", "feat/elternzugang-pin"]
   pull_request:
   workflow_dispatch:
 permissions:
