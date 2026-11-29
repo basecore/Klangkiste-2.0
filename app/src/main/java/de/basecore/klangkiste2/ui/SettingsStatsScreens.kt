@@ -43,7 +43,6 @@ internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity
     val storyLimit by vm.sleepStoryLimit.collectAsState()
     val storiesRemaining by vm.sleepStoriesRemaining.collectAsState()
     val playing by vm.isPlaying.collectAsState()
-    var showRules by rememberSaveable { mutableStateOf(false) }
     var showStoryDialog by rememberSaveable { mutableStateOf(false) }
     var storyInput by rememberSaveable { mutableStateOf("2") }
     var configurePin by rememberSaveable { mutableStateOf(false) }
@@ -117,6 +116,7 @@ internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity
                 Note(timerStatus)
             }
         }
+        item(key = "listening_rules") { DashboardPanel("Hörregeln") { ListeningRules() } }
         item {
             DashboardPanel("Energie & Display") {
                 Text("Display anlassen", style = MaterialTheme.typography.titleSmall)
@@ -149,10 +149,8 @@ internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity
                         Selection(label, if (age == 99) settings.maxAge >= 99 else settings.maxAge == age) { vm.updateSettings { it.copy(maxAge = age) } }
                     }
                 }
-                TextButton(onClick = { showRules = !showRules }) { Text(if (showRules) "Hörregeln ausblenden" else "Hörregeln öffnen") }
             }
         }
-        if (showRules) item(key = "listening_rules") { DashboardPanel("Hörregeln") { ListeningRules() } }
         item {
             DashboardPanel("Dateien & System") {
                 SettingSwitch("Medien in App-Speicher kopieren", "Dateireferenzen benötigen eine Android-Zugriffsfreigabe. App-interne Kopien werden bei Deinstallation entfernt.", settings.storageMode == "copy") { v -> vm.updateSettings { it.copy(storageMode = if (v) "copy" else "reference") } }
@@ -292,7 +290,7 @@ private fun Metric(label: String, value: String) {
 
 @Composable
 private fun ActivityLine(label: String, count: Int) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         Text(count.toString(), color = Mint, fontWeight = FontWeight.Bold)
     }
@@ -301,7 +299,7 @@ private fun ActivityLine(label: String, count: Int) {
 @Composable
 private fun Meter(label: String, seconds: Double, maximum: Double, color: Color) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(label, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             Note(formatDuration(seconds))
         }
