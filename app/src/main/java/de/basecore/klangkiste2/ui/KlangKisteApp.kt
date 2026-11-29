@@ -27,7 +27,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import de.basecore.klangkiste2.KlangKisteViewModel
 
-private enum class ParentPage { ADMIN, SETTINGS, STATS }
+private enum class ParentPage { ADMIN, SETTINGS, ACCESS, STATS }
 internal enum class DisplayMode(val label: String) {
     SYSTEM("Android-Timeout"), PLAYBACK("Bei Wiedergabe"), ALWAYS("Immer an")
 }
@@ -41,9 +41,11 @@ private val ParentColors = darkColorScheme(primary = ParentBlue, onPrimary = Par
 @Composable
 fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
     val context = LocalContext.current
+    val access = remember(context) { ParentAccess(context.applicationContext) }
     val tracks by viewModel.tracks.collectAsState()
     val settings by viewModel.settings.collectAsState()
-    val child by viewModel.isChildMode.collectAsState()
+    val modelChild by viewModel.isChildMode.collectAsState()
+    val child = modelChild || access.childLocked
     val childLibrary by viewModel.childLibraryOpen.collectAsState()
     val playing by viewModel.isPlaying.collectAsState()
     val sleep by viewModel.sleeping.collectAsState()
@@ -54,6 +56,8 @@ fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
     val active = tracks.firstOrNull { it.track.id == currentId }
     val snack = remember { SnackbarHostState() }
     var pageName by rememberSaveable { mutableStateOf(ParentPage.ADMIN.name) }
+    var showHint by rememberSaveable { mutableStateOf(false) }
+    var showPin by remember { mutableStateOf(false) }
     val page = ParentPage.entries.firstOrNull { it.name == pageName } ?: ParentPage.ADMIN
     val immersive = child || sleep
     val prefs = remember(context) { context.getSharedPreferences("display_settings", Context.MODE_PRIVATE) }
@@ -63,6 +67,29 @@ fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
     val mode = storedMode ?: if (settings.keepScreenOn) DisplayMode.PLAYBACK else DisplayMode.SYSTEM
     val window = context.findActivity()?.window
     val keepAwake = mode == DisplayMode.ALWAYS || (mode == DisplayMode.PLAYBACK && child && playing)
+
+    fun dismissHint() {
+        if (showHint) access.markHintSeen()
+        showHint = false
+    }
+    fun openParent() {
+        if (!access.leaveChild()) {
+            viewModel.showMessage("Der Elternzugang konnte nicht gespeichert werden.")
+            return
+        }
+        showPin = false
+        pageName = ParentPage.ADMIN.name
+        if (viewModel.sleeping.value) viewModel.dismissSleepView() else viewModel.setChildMode(false)
+    }
+    val requestParent by rememberUpdatedState<() -> Unit>({
+        dismissHint()
+        if (access.enabled) showPin = true else openParent()
+    })
+
+    LaunchedEffect(modelChild, access.childLocked) {
+        if (modelChild) access.enterChild()
+        else if (access.childLocked) viewModel.setChildMode(true)
+    }
     DisposableEffect(window, keepAwake) {
         if (keepAwake) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -80,20 +107,25 @@ fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
             controller.hide(WindowInsetsCompat.Type.systemBars())
         } else controller.show(WindowInsetsCompat.Type.systemBars())
     }
+    val backPage = if (page == ParentPage.ACCESS) ParentPage.SETTINGS else ParentPage.ADMIN
     BackHandler(enabled = immersive || page != ParentPage.ADMIN) {
-        if (!immersive) pageName = ParentPage.ADMIN.name
+        if (!immersive) pageName = backPage.name
     }
     Box(Modifier.fillMaxSize().background(ParentBackground)) {
         when {
-            sleep -> SleepOverlay(blackout) { viewModel.dismissSleepView() }
+            sleep -> SleepOverlay(blackout) { requestParent() }
             child && childLibrary -> LibraryScreen(viewModel, tracks, settings, true) { viewModel.openChildLibrary(false) }
             child -> PlayerScreen(viewModel, active, settings, true) { viewModel.openChildLibrary(true) }
             else -> MaterialTheme(colorScheme = ParentColors) {
                 Scaffold(containerColor = ParentBackground, snackbarHost = { SnackbarHost(snack) }) { padding ->
                     Column(Modifier.fillMaxSize().padding(padding)) {
                         if (page == ParentPage.ADMIN) {
-                            Button(onClick = { viewModel.setChildMode(true) },
-                                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp).heightIn(min = 56.dp),
+                            Button(onClick = {
+                                if (access.enterChild()) {
+                                    showHint = !access.hintSeen
+                                    viewModel.setChildMode(true)
+                                } else viewModel.showMessage("Der Kindermodus konnte nicht gespeichert werden.")
+                            }, modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp).heightIn(min = 56.dp),
                                 shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = ParentGreen, contentColor = ParentBackground)) {
                                 Text("Zum Kindermodus", fontWeight = FontWeight.Bold)
@@ -102,14 +134,24 @@ fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
                                 TextButton(onClick = { pageName = ParentPage.SETTINGS.name }) { Text("Einstellungen") }
                                 TextButton(onClick = { pageName = ParentPage.STATS.name }) { Text("Statistik") }
                             }
-                        } else TextButton(onClick = { pageName = ParentPage.ADMIN.name }, modifier = Modifier.padding(start = 8.dp)) { Text("Zurück zum Elternbereich") }
+                        } else TextButton(onClick = { pageName = backPage.name }, modifier = Modifier.padding(start = 8.dp)) {
+                            Text(if (page == ParentPage.ACCESS) "Zurück zu Einstellungen" else "Zurück zum Elternbereich")
+                        }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             when (page) {
                                 ParentPage.ADMIN -> AdminScreen(viewModel, tracks, onPinApp)
-                                ParentPage.SETTINGS -> SettingsScreen(viewModel, settings, onPinApp, mode) {
-                                    storedMode = it
-                                    prefs.edit().putString("mode", it.name).apply()
+                                ParentPage.SETTINGS -> Column(Modifier.fillMaxSize()) {
+                                    TextButton(onClick = { pageName = ParentPage.ACCESS.name }, modifier = Modifier.padding(horizontal = 12.dp)) {
+                                        Text("Zugang zum Elternbereich")
+                                    }
+                                    Box(Modifier.weight(1f)) {
+                                        SettingsScreen(viewModel, settings, onPinApp, mode) {
+                                            storedMode = it
+                                            prefs.edit().putString("mode", it.name).apply()
+                                        }
+                                    }
                                 }
+                                ParentPage.ACCESS -> ParentAccessSettings(access)
                                 ParentPage.STATS -> StatsScreen(viewModel, tracks)
                             }
                         }
@@ -128,11 +170,22 @@ fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
                     lastTap = now
                     if (taps >= 5) {
                         taps = 0
-                        pageName = ParentPage.ADMIN.name
-                        if (sleep) viewModel.dismissSleepView() else viewModel.setChildMode(false)
+                        requestParent()
                     }
                 }
             })
+        }
+        if (showHint && child && !sleep && !faceDown) MaterialTheme(colorScheme = ParentColors) {
+            ParentExitHint(access.enabled, ::dismissHint)
+        }
+        if (showPin && immersive) MaterialTheme(colorScheme = ParentColors) {
+            ParentPinDialog(access, onDismiss = { showPin = false }) { pin ->
+                val error = access.verify(pin)
+                if (error == null) {
+                    openParent()
+                    if (showPin) "Der Elternzugang konnte nicht gespeichert werden." else null
+                } else error
+            }
         }
     }
 }
