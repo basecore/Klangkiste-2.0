@@ -1,0 +1,95 @@
+name: Android Stable Release
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-stable-v2.0.0
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: v2.0.0
+  APK_NAME: KlangKiste-2.0.0.apk
+
+jobs:
+  build-and-sign:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - name: Verify version and build release
+        shell: bash
+        run: |
+          grep -Eq '^[[:space:]]*versionName = "2\.0\.0"[[:space:]]*$' app/build.gradle.kts
+          grep -Eq '^[[:space:]]*versionCode = 2[[:space:]]*$' app/build.gradle.kts
+          bash scripts/stage-original-media.sh
+          gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
+      - name: Sign and verify APK
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        run: |
+          for name in KEYSTORE_B64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing Android release signing secret ($name)"
+              exit 1
+            fi
+          done
+          umask 077
+          ks=$(mktemp "$RUNNER_TEMP/klangkiste-keystore.XXXXXX")
+          trap 'rm -f -- "$ks"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$ks"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          mkdir -p release-output
+          "$tools/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/klangkiste-aligned.apk"
+          "$tools/apksigner" sign --ks "$ks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --out "release-output/$APK_NAME" "$RUNNER_TEMP/klangkiste-aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs "release-output/$APK_NAME"
+          (cd release-output && sha256sum "$APK_NAME" > "$APK_NAME.sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KlangKiste-2.0.0-signed
+          path: release-output/
+          if-no-files-found: error
+  publish:
+    needs: build-and-sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: KlangKiste-2.0.0-signed
+          path: release-output
+      - name: Publish stable GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd release-output && sha256sum -c "$APK_NAME.sha256")
+          if [[ -n "$(git ls-remote --tags origin "refs/tags/$RELEASE_TAG")" ]]; then
+            echo "::error::Tag $RELEASE_TAG already exists; refusing to replace it."
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" "release-output/$APK_NAME" "release-output/$APK_NAME.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "KlangKiste 2.0.0" --notes-file docs/RELEASE-NOTES-v2.0.0.md --latest
