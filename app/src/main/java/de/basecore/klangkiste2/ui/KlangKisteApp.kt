@@ -27,7 +27,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import de.basecore.klangkiste2.KlangKisteViewModel
 
-private enum class ParentPage { ADMIN, SETTINGS, ACCESS, STATS }
+private enum class ParentPage { ADMIN, SETTINGS, STATS }
 internal enum class DisplayMode(val label: String) {
     SYSTEM("Android-Timeout"), PLAYBACK("Bei Wiedergabe"), ALWAYS("Immer an")
 }
@@ -107,9 +107,8 @@ fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
             controller.hide(WindowInsetsCompat.Type.systemBars())
         } else controller.show(WindowInsetsCompat.Type.systemBars())
     }
-    val backPage = if (page == ParentPage.ACCESS) ParentPage.SETTINGS else ParentPage.ADMIN
     BackHandler(enabled = immersive || page != ParentPage.ADMIN) {
-        if (!immersive) pageName = backPage.name
+        if (!immersive) pageName = ParentPage.ADMIN.name
     }
     Box(Modifier.fillMaxSize().background(ParentBackground)) {
         when {
@@ -134,24 +133,16 @@ fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
                                 TextButton(onClick = { pageName = ParentPage.SETTINGS.name }) { Text("Einstellungen") }
                                 TextButton(onClick = { pageName = ParentPage.STATS.name }) { Text("Statistik") }
                             }
-                        } else TextButton(onClick = { pageName = backPage.name }, modifier = Modifier.padding(start = 8.dp)) {
-                            Text(if (page == ParentPage.ACCESS) "Zurück zu Einstellungen" else "Zurück zum Elternbereich")
+                        } else TextButton(onClick = { pageName = ParentPage.ADMIN.name }, modifier = Modifier.padding(start = 8.dp)) {
+                            Text("Zurück zum Elternbereich")
                         }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             when (page) {
                                 ParentPage.ADMIN -> AdminScreen(viewModel, tracks, onPinApp)
-                                ParentPage.SETTINGS -> Column(Modifier.fillMaxSize()) {
-                                    TextButton(onClick = { pageName = ParentPage.ACCESS.name }, modifier = Modifier.padding(horizontal = 12.dp)) {
-                                        Text("Zugang zum Elternbereich")
-                                    }
-                                    Box(Modifier.weight(1f)) {
-                                        SettingsScreen(viewModel, settings, onPinApp, mode) {
-                                            storedMode = it
-                                            prefs.edit().putString("mode", it.name).apply()
-                                        }
-                                    }
+                                ParentPage.SETTINGS -> SettingsScreen(viewModel, settings, onPinApp, mode, access) {
+                                    storedMode = it
+                                    prefs.edit().putString("mode", it.name).apply()
                                 }
-                                ParentPage.ACCESS -> ParentAccessSettings(access)
                                 ParentPage.STATS -> StatsScreen(viewModel, tracks)
                             }
                         }

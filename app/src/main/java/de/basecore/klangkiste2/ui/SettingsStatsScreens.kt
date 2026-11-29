@@ -35,7 +35,7 @@ private val PanelShape = RoundedCornerShape(14.dp)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity, onPinApp: () -> Unit, mode: DisplayMode, onMode: (DisplayMode) -> Unit) {
+internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity, onPinApp: () -> Unit, mode: DisplayMode, access: ParentAccess, onMode: (DisplayMode) -> Unit) {
     val context = LocalContext.current
     val kidsPreferences = rememberKidsLibraryPreferences()
     val tts by vm.ttsAvailable.collectAsState()
@@ -46,6 +46,11 @@ internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity
     var showRules by rememberSaveable { mutableStateOf(false) }
     var showStoryDialog by rememberSaveable { mutableStateOf(false) }
     var storyInput by rememberSaveable { mutableStateOf("2") }
+    var configurePin by rememberSaveable { mutableStateOf(false) }
+    var pinError by remember { mutableStateOf<String?>(null) }
+    if (configurePin) ParentPinDialog(access, setup = true, onDismiss = { configurePin = false }) { pin ->
+        access.savePin(pin).also { if (it == null) configurePin = false }
+    }
     if (showStoryDialog) {
         val count = storyInput.toIntOrNull()?.takeIf { it in 1..99 }
         AlertDialog(onDismissRequest = { showStoryDialog = false }, title = { Text("Nach Hörspielen") },
@@ -80,6 +85,24 @@ internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity
                 Slider(settings.maxVolume, { value -> vm.updateSettings { it.copy(maxVolume = value.coerceIn(0f, 1f)) } })
                 OutlinedButton(onClick = vm::playTestTone) { Text("Testton abspielen") }
                 Note("Prüfe die Begrenzung bei der Medienlautstärke, die das Gerät im Kindermodus tatsächlich nutzt.")
+            }
+        }
+        item(key = "parent_access") {
+            DashboardPanel("Zugang zum Elternbereich") {
+                Note("Im Kinderbereich fünfmal zügig oben rechts in die Ecke tippen.")
+                HorizontalDivider()
+                SettingSwitch("Eltern-PIN verwenden",
+                    if (access.enabled) "Nach der Geste wird deine vierstellige PIN abgefragt." else "Ohne PIN führt die Geste direkt in den Elternbereich.",
+                    access.enabled) { checked ->
+                    pinError = null
+                    if (checked) configurePin = true
+                    else if (!access.disable()) pinError = "Die PIN konnte nicht deaktiviert werden."
+                }
+                if (access.enabled) {
+                    OutlinedButton(onClick = { configurePin = true }) { Text("PIN ändern") }
+                    Note("Nach fünf falschen Eingaben ist die PIN-Eingabe für 30 Sekunden gesperrt. Bei weiteren Fehlversuchen steigt die Wartezeit auf zwei, dann auf fünf Minuten.")
+                }
+                pinError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         }
         item {
@@ -269,7 +292,7 @@ private fun Metric(label: String, value: String) {
 
 @Composable
 private fun ActivityLine(label: String, count: Int) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         Text(count.toString(), color = Mint, fontWeight = FontWeight.Bold)
     }
