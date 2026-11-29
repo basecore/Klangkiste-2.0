@@ -55,10 +55,27 @@ Unter **Elternbereich → Einstellungen → Kindermodus & Bibliothek** lässt si
 
 Lokale Audiodateien lassen sich offline abspielen. Verknüpfte Dateien müssen für die App erreichbar bleiben. Ein JSON-Backup ersetzt keine Sicherung der Audiodateien.
 
-## Ausblick
+## Roadmap: Ideen für künftige Releases
 
-- Hörregeln übersichtlicher gestalten: Zeit- und Wochentagsauswahl statt Eingabeformaten und besser sichtbare Resthörzeit.
-- Optionale Inhalte-Plugins prüfen, etwa für die ARD Mediathek oder für Spotify ausschließlich online. Beide sind noch nicht enthalten und hängen von Schnittstellen, Nutzungsbedingungen und gegebenenfalls einem Konto ab. Spotify-Downloads für die Offline-Bibliothek sind nicht geplant.
+Diese Ideen sind noch nicht umgesetzt. Reihenfolge und Machbarkeit sind offen; externe Integrationen hängen von kompatibler Hardware, verfügbaren Schnittstellen und den jeweiligen Nutzungsbedingungen ab.
+
+### Wiedergabe, NFC und Erweiterungen
+
+- **TeddyCloud-Anbindung als Toniebox-Alternative:** KlangKiste mit einer eigenen TeddyCloud-Instanz verbinden und Figuren-Zuordnungen synchronisieren. Wunschablauf: Eine kompatible, entsperrte Toniefigur an die NFC-Stelle des Smartphones halten oder dort aufsetzen. KlangKiste erkennt die Figur und spielt automatisch den in TeddyCloud zugeordneten Inhalt ab. Welche Figuren und Smartphones funktionieren und ob eine direkte Anbindung an die offizielle Toniecloud möglich ist, muss separat geprüft werden.
+- **Offene Plugin-Schnittstelle:** Eine dokumentierte API, damit die Community Erweiterungen unabhängig von KlangKiste entwickeln und bereitstellen kann. Denkbare Beispiele sind NAS-Bibliotheken im Heimnetz, Spotify, YouTube und Mediatheken wie die ARD Mediathek. Bei Streamingdiensten nur erlaubte Wiedergabewege vorsehen; Spotify-Downloads für die Offline-Bibliothek sind nicht geplant.
+
+### Oberfläche und Personalisierung
+
+- **Anklickbare Farbpalette:** Die Hintergrundfarbe aus Farbfeldern mit Vorschau auswählen, statt einen Hexcode eingeben zu müssen. Das Hexfeld kann für exakte Farben bleiben.
+- **Eigene Hörregeln-Karte:** „Hörregeln“ dauerhaft und direkt in den Einstellungen anzeigen, auf derselben Ebene wie „Zugang zum Elternbereich“, „Start & Wiedergabe“, „Schlaf-Timer“ und „Energie & Display“. Dazu verständlichere Zeit- und Wochentagsauswahl und eine gut sichtbare Resthörzeit.
+- **Eigene und importierbare Designs:** Tastenfarben und Hintergrund kombinieren und als Theme speichern. Denkbar sind ein Prinzessinnen-Design in Pink, Lila und Rosa oder ein blaues Design mit passendem Hintergrund. Community-Themes sollen sich separat erstellen, exportieren und importieren lassen; geschützte Motive wie Stitch nur bei geklärten Bildrechten.
+- **Optionale CoverFlow-Ansicht:** Wie beim früheren iPod horizontal durch große Hörspielcover blättern, zusätzlich zur bestehenden Bibliotheksansicht.
+- **Mehr Statusanzeigen:** Im Kindermodus optional Akku- und WLAN-Status anzeigen. Im Elternbereich freien Gerätespeicher anzeigen und gekoppelte Hörspiele mit einem NFC-Symbol kennzeichnen.
+
+### Fernverwaltung und Fehler melden
+
+- **Elternzugang vom eigenen Smartphone:** Das Elternhandy mit der KlangKiste koppeln, um Statistik und Einstellungen anzusehen und Änderungen vorzunehmen, ohne das Kindergerät in die Hand nehmen zu müssen. Ein Zugriff im Heimnetz mit ausdrücklicher Kopplung wäre ein möglicher erster Schritt.
+- **Verständliche Meldungen und Fehlerberichte:** Bei ungültigen Eingaben oder Fehlern direkt erklären, was passiert ist und was als Nächstes hilft. Im Elternbereich eine Aktion „Fehler melden“ anbieten. Diagnoseinfos sollen vor dem Versand überprüfbar sein und nicht automatisch übertragen werden.
 
 ## Entwickeln und testen
 
