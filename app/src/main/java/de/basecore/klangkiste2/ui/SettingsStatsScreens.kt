@@ -290,7 +290,7 @@ private fun Metric(label: String, value: String) {
 
 @Composable
 private fun ActivityLine(label: String, count: Int) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         Text(count.toString(), color = Mint, fontWeight = FontWeight.Bold)
     }
@@ -299,7 +299,7 @@ private fun ActivityLine(label: String, count: Int) {
 @Composable
 private fun Meter(label: String, seconds: Double, maximum: Double, color: Color) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             Note(formatDuration(seconds))
         }
