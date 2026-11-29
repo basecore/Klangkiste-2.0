@@ -1,5 +1,6 @@
 package de.basecore.klangkiste2.ui
 
+import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
 import android.net.Uri
@@ -36,9 +37,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import de.basecore.klangkiste2.KlangKisteViewModel
 import de.basecore.klangkiste2.R
+import de.basecore.klangkiste2.core.DailyListeningLedger
 import de.basecore.klangkiste2.data.AppSettingsEntity
 import de.basecore.klangkiste2.data.TrackWithAudio
+import java.time.ZonedDateTime
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private val Navy = Color(0xFF2C3E50)
@@ -55,6 +59,7 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
     val duration by vm.durationMs.collectAsState()
     val volume by vm.volume.collectAsState()
     val sleepSeconds by vm.sleepSeconds.collectAsState()
+    val dailySeconds = if (childMode) remainingListeningSeconds() else null
     val preferences = rememberKidsLibraryPreferences()
     val showDice = childMode && preferences.randomEnabled
     val title = active?.track?.title ?: "Bereit zum Spielen!"
@@ -84,12 +89,24 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if ((childMode && settings.libraryEnabled) || showDice || sleepSeconds > 0) {
-                        FlowRow(Modifier.fillMaxWidth().padding(end = 60.dp).heightIn(min = 48.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (childMode && settings.libraryEnabled) RoundControl(Icons.Default.LibraryMusic, "Bibliothek", 48.dp, Color.White.copy(alpha = .85f), Navy, onOpenLibrary)
-                            if (showDice) DicePlayerControl(vm, settings.maxAge)
-                            if (sleepSeconds > 0) SleepTimerBadge(sleepSeconds)
+                    if ((childMode && settings.libraryEnabled) || showDice || sleepSeconds > 0 || dailySeconds != null) {
+                        if (childMode) {
+                            Row(Modifier.fillMaxWidth().padding(end = 60.dp).heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (settings.libraryEnabled) RoundControl(Icons.Default.LibraryMusic, "Bibliothek", 48.dp, Color.White.copy(alpha = .85f), Navy, onOpenLibrary)
+                                    if (showDice) DicePlayerControl(vm, settings.maxAge)
+                                }
+                                if (sleepSeconds > 0 || dailySeconds != null) {
+                                    Column(Modifier.widthIn(max = 136.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (sleepSeconds > 0) TimerBadge("Schlaf-Timer", sleepSeconds.toLong(), Icons.Default.Bedtime, Color(0xFFF1C40F))
+                                        dailySeconds?.let { TimerBadge("Resthörzeit", it, Icons.Default.Timer, Color(0xFF74B9FF)) }
+                                    }
+                                }
+                            }
+                        } else {
+                            Row(Modifier.fillMaxWidth().padding(end = 60.dp).heightIn(min = 48.dp)) {
+                                TimerBadge("Schlaf-Timer", sleepSeconds.toLong(), Icons.Default.Bedtime, Color(0xFFF1C40F))
+                            }
                         }
                     } else if (childMode) Spacer(Modifier.height(52.dp))
                     Text(title, Modifier.fillMaxWidth().background(Color.White.copy(alpha = .8f), RoundedCornerShape(15.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
@@ -154,12 +171,31 @@ private fun DicePlayerControl(vm: KlangKisteViewModel, maxAge: Int) {
 }
 
 @Composable
-private fun SleepTimerBadge(seconds: Int) {
+private fun remainingListeningSeconds(): Long? {
+    val context = LocalContext.current
+    val rules = remember(context) { context.getSharedPreferences("parental_rules", Context.MODE_PRIVATE) }
+    val ledger = remember(context) { DailyListeningLedger(context.getSharedPreferences("parental_listening", Context.MODE_PRIVATE)) }
+    val remaining by produceState<Long?>(null, rules, ledger) {
+        while (true) {
+            val now = ZonedDateTime.now()
+            val limit = rules.getInt("limit_${now.dayOfWeek.value}", 0)
+            value = if (limit <= 0) null else {
+                val left = (limit * 60_000L - ledger.listenedMs(now)).coerceAtLeast(0L)
+                (left + 999L) / 1000L
+            }
+            delay(250)
+        }
+    }
+    return remaining
+}
+
+@Composable
+private fun TimerBadge(label: String, seconds: Long, icon: ImageVector, tint: Color) {
     Row(Modifier.background(Navy.copy(alpha = .92f), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        Icon(Icons.Default.Bedtime, contentDescription = null, tint = Color(0xFFF1C40F), modifier = Modifier.size(24.dp))
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
         Column {
-            Text("Schlaf-Timer", color = Gray, fontSize = 11.sp)
+            Text(label, color = Gray, fontSize = 11.sp)
             Text(formatTime(seconds * 1000L), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
         }
     }
