@@ -116,7 +116,7 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
        ?: engine?.voices?.firstOrNull { it.locale.language.equals("de", true) }
    if (status == TextToSpeech.SUCCESS && engine != null && germanVoice != null) {
        engine.language = germanVoice.locale
-       engine.voice = germanVoice.locale
+       engine.voice = germanVoice
        _ttsAvailable.value = true
        ttsStatus = "Deutsche Stimme: ${germanVoice.name}"
    } else {
