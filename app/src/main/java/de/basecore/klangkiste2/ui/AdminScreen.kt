@@ -117,6 +117,9 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
                 AdminSection("Kindersicherung", section == "control", { section = if (section == "control") "" else "control" }) {
                     AdminAction("Android-App-Pinning starten", onPinApp)
                 }
+                AdminSection("Sprachansagen", section == "voice", { section = if (section == "voice") "" else "voice" }) {
+                    VoicePromptsSection(vm)
+                }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Gespeicherte Inhalte", fontWeight = FontWeight.Bold)
@@ -295,7 +298,8 @@ private fun StorageMetric(label: String, value: String) {
     }
     val icon = if (allManaged) Icons.Outlined.Smartphone else Icons.Outlined.Link
     Surface(modifier, shape = RoundedCornerShape(10.dp), color = Color.Black.copy(alpha = 0.65f), contentColor = Color.White) {
-        Row(Modifier.padding(horizontal = 6.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.padding(horizontal = 6.dp, vertical = 3.dp).semantics { contentDescription = "NFC-Zuordnung vorhanden" },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp))
             Text(label, style = MaterialTheme.typography.labelSmall)
         }
