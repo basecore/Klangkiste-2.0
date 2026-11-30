@@ -22,9 +22,9 @@ class CustomVoicePromptTest {
     }
 
     @Test
-    fun `quiet time and listening time have no bundled fallback yet`() {
-        assertFalse(CustomVoicePrompt.QUIET_TIME.hasBundledFallback)
-        assertFalse(CustomVoicePrompt.LISTENING_TIME_USED_UP.hasBundledFallback)
+    fun `quiet time and listening time have bundled fallbacks`() {
+        assertTrue(CustomVoicePrompt.QUIET_TIME.hasBundledFallback)
+        assertTrue(CustomVoicePrompt.LISTENING_TIME_USED_UP.hasBundledFallback)
     }
 
     @Test
