@@ -15,6 +15,7 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -104,12 +105,12 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if ((childMode && settings.libraryEnabled) || showDice || sleepSeconds > 0 || dailySeconds != null || showBattery || showWifi) {
                         if (childMode) {
-                            Row(Modifier.fillMaxWidth().padding(end = 60.dp).heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(end = 60.dp).heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     if (settings.libraryEnabled) RoundControl(Icons.Default.LibraryMusic, "Bibliothek", 48.dp, Color.White.copy(alpha = .85f), Navy, onOpenLibrary)
                                     if (showDice) DicePlayerControl(vm, settings.maxAge)
                                 }
-                                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                                     if (sleepSeconds > 0) TimerBadge(sleepSeconds.toLong(), Icons.Default.Bedtime, Color(0xFFF1C40F))
                                     dailySeconds?.let { TimerBadge(it, Icons.Default.Timer, Color(0xFF74B9FF)) }
                                     if (showBattery) StatusBadge(Icons.Default.BatteryFull, "Akku: ${batteryLevel ?: "unbekannt"} Prozent", if ((batteryLevel ?: 100) <= 20) Color(0xFFFF4757) else Color(0xFF55D993))
