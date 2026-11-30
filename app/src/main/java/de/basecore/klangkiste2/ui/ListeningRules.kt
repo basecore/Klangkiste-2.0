@@ -290,22 +290,17 @@ private fun VoicePromptCard(
                 RuleNote(status)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TextButton(onClick = { vm.playVoicePrompt(prompt) }) { Text("Anhören") }
+                TextButton(onClick = { vm.playVoicePreview(prompt) }) { Text("Anhören") }
                 if (recording) {
                     TextButton(onClick = { vm.stopVoiceRecording() }) { Text("Aufnahme stoppen") }
-                    TextButton(onClick = { vm.playVoicePreview(prompt) }) { Text("Aufnahme anhören") }
                     Button(onClick = { vm.saveVoiceRecording(prompt) }) { Text("Speichern") }
                     TextButton(onClick = { vm.discardVoiceRecording(prompt) }) { Text("Verwerfen") }
                 } else if (pending) {
-                    TextButton(onClick = { vm.playVoicePreview(prompt) }) { Text("Aufnahme anhören") }
                     Button(onClick = { vm.saveVoiceRecording(prompt) }) { Text("Speichern") }
                     TextButton(onClick = { vm.discardVoiceRecording(prompt) }) { Text("Verwerfen") }
                 } else {
                     TextButton(onClick = ::requestRecording) {
                         Text(if (saved) "Neu aufnehmen" else "Aufnehmen")
-                    }
-                    if (saved) {
-                        TextButton(onClick = { vm.playVoicePreview(prompt) }) { Text("Aufnahme anhören") }
                     }
                     TextButton(onClick = { vm.resetVoicePrompt(prompt) }) { Text("Zurücksetzen") }
                 }

@@ -140,6 +140,11 @@ class CustomVoicePromptManager(private val context: Context) {
     fun discardRecording(prompt: CustomVoicePrompt) {
         if (activePrompt == prompt) {
             activePrompt = null
+            val current = recorder
+            recorder = null
+            abandonAudioFocus()
+            runCatching { current?.stop() }
+            runCatching { current?.release() }
         }
         runCatching { tempFile(prompt).delete() }
     }
