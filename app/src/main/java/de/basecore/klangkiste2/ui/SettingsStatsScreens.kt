@@ -135,12 +135,21 @@ internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity
                 SettingSwitch("Bunte Player-Tasten", null, settings.colorfulControls) { v -> vm.updateSettings { it.copy(colorfulControls = v) } }
                 HorizontalDivider()
                 Text("Hintergrund", style = MaterialTheme.typography.titleSmall)
+                val hasImage = !settings.backgroundUri.isNullOrBlank()
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Selection("KlangKiste-Original", settings.backgroundMode == "default") { vm.updateSettings { it.copy(backgroundMode = "default", backgroundUri = null) } }
+                    Selection("KlangKiste-Original", settings.backgroundMode == "default") { vm.updateSettings { it.copy(backgroundMode = "default") } }
                     Selection("Farbe", settings.backgroundMode == "color") { vm.updateSettings { it.copy(backgroundMode = "color") } }
-                    Selection("Bild wählen", settings.backgroundMode == "image") { pickBackground.launch(arrayOf("image/*")) }
+                    Selection(if (hasImage) "Eigenes Bild" else "Bild wählen", settings.backgroundMode == "image") {
+                        if (hasImage) vm.updateSettings { it.copy(backgroundMode = "image") }
+                        else pickBackground.launch(arrayOf("image/*"))
+                    }
                 }
-                if (settings.backgroundMode == "color") OutlinedTextField(settings.backgroundColor, { v -> vm.updateSettings { it.copy(backgroundColor = v) } }, modifier = Modifier.fillMaxWidth(), label = { Text("Hintergrundfarbe, z. B. #FFFFFF") }, singleLine = true)
+                if (settings.backgroundMode == "color") {
+                    BackgroundColorPalette(settings.backgroundColor) { hex -> vm.updateSettings { it.copy(backgroundColor = hex) } }
+                }
+                if (settings.backgroundMode == "image" && hasImage) {
+                    OutlinedButton(onClick = { pickBackground.launch(arrayOf("image/*")) }) { Text("Anderes Bild wählen") }
+                }
                 HorizontalDivider()
                 Text("Altersfilter: ${if (settings.maxAge >= 99) "Alle" else "bis ${settings.maxAge} Jahre"}", style = MaterialTheme.typography.titleSmall)
                 Note("Gilt für alle Hörspiele. Titel ohne Altersempfehlung bleiben erlaubt.")
