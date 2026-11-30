@@ -345,16 +345,27 @@ private fun produceWifiConnected(enabled: Boolean): State<Boolean?> {
 }
 
 @Composable
-fun SleepOverlay(blackout: Boolean, onExit: () -> Unit) {
+fun SleepOverlay(blackout: Boolean, settings: AppSettingsEntity, onExit: () -> Unit) {
+    val theme = remember(settings.themeJson) {
+        settings.themeJson.takeIf { it.isNotBlank() }?.let { json ->
+            runCatching { ThemeCodec.parse(json).getOrNull() }.getOrNull()
+        }
+    }
     Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
         if (!blackout) {
             val transition = rememberInfiniteTransition(label = "sleep")
             val scale by transition.animateFloat(1f, 1.04f, infiniteRepeatable(tween(3000), RepeatMode.Reverse), label = "pulse")
-            Image(painterResource(R.drawable.background_sleep), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            val textColor = theme?.let { themeColor(ThemeCodec.foregroundFor(it.sleepBackground)) } ?: Color.White
+            if (theme != null) {
+                Box(Modifier.fillMaxSize().background(themeColor(theme.sleepBackground)))
+                theme.sleepBackgroundImageBase64?.let { ThemeBackgroundImage(it) }
+            } else {
+                Image(painterResource(R.drawable.background_sleep), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 Image(painterResource(R.drawable.note_sleeping_small), "Schlafende Note", Modifier.size(150.dp).graphicsLayer(scaleX = scale, scaleY = scale), contentScale = ContentScale.Fit)
                 Spacer(Modifier.height(16.dp))
-                Text("Schlafenszeit …", color = Color.White.copy(alpha = .75f), fontSize = 20.sp)
+                Text("Schlafenszeit …", color = textColor.copy(alpha = .75f), fontSize = 20.sp)
             }
         }
     }
