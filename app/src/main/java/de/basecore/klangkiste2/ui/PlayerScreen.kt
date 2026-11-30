@@ -1,9 +1,16 @@
 package de.basecore.klangkiste2.ui
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
 import android.net.Uri
+import android.os.BatteryManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -35,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import de.basecore.klangkiste2.KlangKisteViewModel
 import de.basecore.klangkiste2.R
 import de.basecore.klangkiste2.core.DailyListeningLedger
@@ -63,6 +71,10 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
     val notice = if (childMode) rememberChildListeningNotice(playing, volume) else null
     val preferences = rememberKidsLibraryPreferences()
     val showDice = childMode && preferences.randomEnabled
+    val showBattery = childMode && settings.showBatteryStatus
+    val showWifi = childMode && settings.showWifiStatus
+    val batteryLevel by produceBatteryLevel(showBattery)
+    val wifiConnected by produceWifiConnected(showWifi)
     val title = active?.track?.title ?: "Bereit zum Spielen!"
     val bg = remember(settings.backgroundColor) { runCatching { Color(AndroidColor.parseColor(settings.backgroundColor)) }.getOrDefault(Navy) }
     val coverShape = RoundedCornerShape(20.dp)
@@ -110,6 +122,12 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
                             }
                         }
                     } else if (childMode) Spacer(Modifier.height(52.dp))
+                    if (showBattery || showWifi) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (showBattery) StatusBadge(Icons.Default.BatteryFull, "Akku ${batteryLevel ?: "--"} %", "Akku: ${batteryLevel ?: "unbekannt"} Prozent", if ((batteryLevel ?: 100) <= 20) Color(0xFFFF4757) else Color(0xFF55D993))
+                            if (showWifi) StatusBadge(if (wifiConnected == true) Icons.Default.Wifi else Icons.Default.WifiOff, if (wifiConnected == true) "WLAN" else "Kein WLAN", if (wifiConnected == true) "WLAN verbunden" else "Kein WLAN verbunden", if (wifiConnected == true) Color(0xFF55D993) else Color(0xFFFFAD5A))
+                        }
+                    }
                     Text(title, Modifier.fillMaxWidth().background(Color.White.copy(alpha = .8f), RoundedCornerShape(15.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
                         color = Navy, fontWeight = FontWeight.ExtraBold, fontSize = if (childMode) 27.sp else 22.sp,
                         textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -210,6 +228,15 @@ private fun TimerBadge(label: String, seconds: Long, icon: ImageVector, tint: Co
 }
 
 @Composable
+private fun StatusBadge(icon: ImageVector, label: String, description: String, tint: Color) {
+    Row(Modifier.background(Navy.copy(alpha = .92f), RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 5.dp).semantics { contentDescription = description },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
 private fun RoundControl(image: ImageVector, description: String, size: androidx.compose.ui.unit.Dp, background: Color, foreground: Color, onClick: () -> Unit) {
     FilledIconButton(onClick = onClick, modifier = Modifier.size(size).shadow(4.dp, CircleShape), shape = CircleShape,
         colors = IconButtonDefaults.filledIconButtonColors(containerColor = background, contentColor = foreground)) {
@@ -226,6 +253,47 @@ private fun FullBackground(uri: String) {
     val bitmap = image
     if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     else Image(painterResource(R.drawable.kids_background), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+}
+
+@Composable
+private fun produceBatteryLevel(enabled: Boolean): State<Int?> = produceState(initialValue = null, enabled) {
+    if (!enabled) {
+        value = null
+        return@produceState
+    }
+    val context = LocalContext.current
+    val manager = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+    value = manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 1..100 }
+    val receiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, intent: Intent) {
+            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+            if (level >= 0 && scale > 0) value = ((level * 100) / scale)
+        }
+    }
+    ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+    awaitDispose { context.unregisterReceiver(receiver) }
+}
+
+@Composable
+private fun produceWifiConnected(enabled: Boolean): State<Boolean?> = produceState(initialValue = null, enabled) {
+    if (!enabled) {
+        value = null
+        return@produceState
+    }
+    val context = LocalContext.current
+    val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    fun isConnected(): Boolean {
+        val network = manager.activeNetwork
+        val capabilities = network?.let { manager.getNetworkCapabilities(it) }
+        return capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&
+            capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    }
+    value = isConnected()
+    while (true) {
+        delay(5000)
+        value = isConnected()
+    }
 }
 
 @Composable

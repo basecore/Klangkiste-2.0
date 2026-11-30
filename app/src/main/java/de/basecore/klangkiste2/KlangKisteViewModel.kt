@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Environment
+import android.os.StatFs
 import android.speech.tts.TextToSpeech
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -21,8 +23,19 @@ import de.basecore.klangkiste2.data.*
 import de.basecore.klangkiste2.playback.PlaybackService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import java.io.File
 import java.util.concurrent.Executor
 import java.util.Locale
+
+data class StorageOverview(
+    val appFreeBytes: Long,
+    val internalFreeBytes: Long,
+    val sdCardFreeBytes: Long?,
+    val managedAudioBytes: Long,
+    val trackCount: Int,
+    val audioPartCount: Int,
+    val linkedAudioPartCount: Int
+)
 
 class KlangKisteViewModel(application:Application):AndroidViewModel(application){
  private val app=application.applicationContext
@@ -48,6 +61,8 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  val sleepStoriesRemaining=_sleepStoriesRemaining.asStateFlow()
  private val _faceDown=MutableStateFlow(false);val faceDown=_faceDown.asStateFlow()
  private val _ttsAvailable=MutableStateFlow(false);val ttsAvailable=_ttsAvailable.asStateFlow()
+ private val _storageOverview=MutableStateFlow<StorageOverview?>(null);val storageOverview=_storageOverview.asStateFlow()
+ private val _nfcCounts=MutableStateFlow<Map<String,Int>>(emptyMap());val nfcCounts=_nfcCounts.asStateFlow()
  private var controller:MediaController?=null
  private var progressJob:Job?=null
  private var sleepJob:Job?=null
@@ -82,6 +97,8 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  }
  init{
   viewModelScope.launch{val s=db.settingsDao().get();if(s==null)db.settingsDao().upsert(AppSettingsEntity())else _isChildMode.value=s.startMode=="kids"}
+  viewModelScope.launch{db.nfcTagDao().observeCounts().collect{counts->_nfcCounts.value=counts.associate{it.trackId to it.count}}}
+  viewModelScope.launch{tracks.collect{refreshStorageOverview()}}
   connectController()
   tts = TextToSpeech(app) { status ->
    val engine = tts
@@ -185,6 +202,23 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  fun onNfcTag(uid:String){viewModelScope.launch{val normalized=uid.replace(Regex("[:\\-\\s]"),"").uppercase(Locale.ROOT);log("scan",_currentTrackId.value,0.0,uid);if(_isChildMode.value){val id=db.nfcTagDao().get(normalized)?.trackId?:return@launch;val item=tracks.value.firstOrNull{it.track.id==id};if(item!=null)playTrack(item)else _message.value="Unbekannter NFC-Tag."}else{val target=pairingTrackId;if(target!=null){db.nfcTagDao().upsert(NfcTagEntity(normalized,target));pairingTrackId=null;_message.value="NFC-Tag gespeichert."}else _message.value="NFC-Tag erkannt: $uid"}}}
  fun speakTitle(title:String){if(!_ttsAvailable.value){_message.value=ttsStatus;return};tts?.speak(title,TextToSpeech.QUEUE_FLUSH,null,"klangkiste-title")}
  fun clearAll(){viewModelScope.launch{controller?.stop();db.withTransaction{db.trackDao().deleteAll();db.nfcTagDao().clear();db.statsDao().clear()};_message.value="Bibliothek und Verlauf geleert."}}
+
+ fun refreshStorageOverview(){viewModelScope.launch(Dispatchers.IO){
+  val items=tracks.value
+  var managedBytes=0L
+  var audioParts=0
+  var linkedParts=0
+  items.forEach{item->item.audioParts.forEach{part->
+   audioParts++
+   if(part.managedCopy){managedBytes+=runCatching{File(Uri.parse(part.uriString).path).length()}.getOrDefault(0L)}
+   else linkedParts++
+  }}
+  val appFree=usableSpace(app.filesDir.absolutePath)
+  val internalFree=usableSpace(Environment.getDataDirectory().absolutePath)
+  val sdCard=app.getExternalFilesDirs(null).firstOrNull{it!=null&&Environment.isExternalStorageRemovable(it)}
+  _storageOverview.value=StorageOverview(appFree,internalFree,sdCard?.let{usableSpace(it.absolutePath)},managedBytes,items.size,audioParts,linkedParts)
+ }}
+ private fun usableSpace(path:String):Long=runCatching{StatFs(path).availableBytes}.getOrDefault(0L)
 
  fun scanFolder(uri:Uri,smart:Boolean)=importer.scanFolder(uri,smart)
  fun scanSelectedFiles(uris:List<Uri>)=importer.scanSelectedFiles(uris)

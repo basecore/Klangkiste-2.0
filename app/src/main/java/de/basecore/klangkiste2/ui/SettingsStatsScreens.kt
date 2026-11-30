@@ -133,6 +133,8 @@ internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity
                 SettingSwitch("Bibliothek anzeigen", null, settings.libraryEnabled) { v -> vm.updateSettings { it.copy(libraryEnabled = v) } }
                 SettingSwitch("Würfel-Taste anzeigen", "Startet im Kinderplayer ein zufälliges sichtbares Hörspiel mit Audiodateien innerhalb der eingestellten Altersgrenze.", kidsPreferences.randomEnabled, kidsPreferences::setRandomEnabled)
                 SettingSwitch("Bunte Player-Tasten", null, settings.colorfulControls) { v -> vm.updateSettings { it.copy(colorfulControls = v) } }
+                SettingSwitch("Akku-Anzeige im Kindermodus", "Zeigt Kindern den ungefähren Akkustand.", settings.showBatteryStatus) { v -> vm.updateSettings { it.copy(showBatteryStatus = v) } }
+                SettingSwitch("WLAN-Anzeige im Kindermodus", "Zeigt Kindern, ob WLAN verbunden ist.", settings.showWifiStatus) { v -> vm.updateSettings { it.copy(showWifiStatus = v) } }
                 HorizontalDivider()
                 Text("Hintergrund", style = MaterialTheme.typography.titleSmall)
                 val hasImage = !settings.backgroundUri.isNullOrBlank()
