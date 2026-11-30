@@ -178,7 +178,7 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
    _currentTrackId.value=item.track.id;db.trackDao().upsert(item.track.copy(lastPlayedAt=System.currentTimeMillis()));updateSettings{it.copy(lastTrackId=item.track.id)}
   }
  }
- fun togglePlay(){val c=controller;if(c==null||c.mediaItemCount==0){_message.value="Wähle zuerst ein Hörspiel.";return};if(c.isPlaying)c.pause()else c.play()}
+ fun togglePlay(){val c=controller;if(c==null||c.mediaItemCount==0){if(_isChildMode.value){tracks.value.firstOrNull{it.audioParts.isNotEmpty()}?.let(::playTrack);return};_message.value="Wähle zuerst ein Hörspiel.";return};if(c.isPlaying)c.pause()else c.play()}
  fun seekTo(ms:Long){controller?.seekTo(ms.coerceAtLeast(0))}
  fun skipForward(){controller?.let{it.seekTo((it.currentPosition+30000).coerceAtMost(it.duration.takeIf{d->d!=C.TIME_UNSET&&d>0}?:Long.MAX_VALUE));logAsync("seek",_currentTrackId.value,"+30 Sekunden")}}
  fun skipBack(){controller?.let{it.seekTo((it.currentPosition-30000).coerceAtLeast(0));logAsync("control",_currentTrackId.value,"Reset")}}
