@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -22,6 +23,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.basecore.klangkiste2.KlangKisteViewModel
+import de.basecore.klangkiste2.core.KidTheme
+import de.basecore.klangkiste2.core.ThemeCodec
 import de.basecore.klangkiste2.data.AppSettingsEntity
 import de.basecore.klangkiste2.data.TrackWithAudio
 import java.text.DateFormat
@@ -47,6 +50,7 @@ internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity
     var storyInput by rememberSaveable { mutableStateOf("2") }
     var configurePin by rememberSaveable { mutableStateOf(false) }
     var pinError by remember { mutableStateOf<String?>(null) }
+    var showThemeEditor by rememberSaveable { mutableStateOf(false) }
     if (configurePin) ParentPinDialog(access, setup = true, onDismiss = { configurePin = false }) { pin ->
         access.savePin(pin).also { if (it == null) configurePin = false }
     }
@@ -62,6 +66,20 @@ internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity
             runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             vm.updateSettings { it.copy(backgroundMode = "image", backgroundUri = uri.toString()) }
         }
+    }
+    val activeTheme = remember(settings.themeJson) {
+        settings.themeJson.takeIf { it.isNotBlank() }?.let { json ->
+            runCatching { ThemeCodec.parse(json).getOrNull() }.getOrNull()
+        }
+    }
+    if (showThemeEditor) {
+        KidThemeEditor(
+            active = activeTheme,
+            onApply = { theme ->
+                vm.updateSettings { it.copy(themeJson = theme?.let(ThemeCodec::serialize) ?: "") }
+            },
+            onDismiss = { showThemeEditor = false }
+        )
     }
     val timers = listOf(0.0 to "Aus", 0.5 to "30 Sek.", 10.0 to "10 Min.", 20.0 to "20 Min.", 30.0 to "30 Min.", 60.0 to "1 Std.")
     val timerStatus = when {
@@ -165,6 +183,32 @@ internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity
                         Selection(label, if (age == 99) settings.maxAge >= 99 else settings.maxAge == age) { vm.updateSettings { it.copy(maxAge = age) } }
                     }
                 }
+            }
+        }
+        item(key = "kid_theme") {
+            DashboardPanel("Kinderplayer-Design") {
+                val isPrincess = settings.themeJson == ThemeCodec.PRINCESS_JSON
+                val isOcean = settings.themeJson == ThemeCodec.OCEAN_JSON
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Selection("Standard", settings.themeJson.isBlank()) { vm.updateSettings { it.copy(themeJson = "") } }
+                    Selection("Prinzessin", isPrincess) { vm.updateSettings { it.copy(themeJson = ThemeCodec.PRINCESS_JSON) } }
+                    Selection("Ozean", isOcean) { vm.updateSettings { it.copy(themeJson = ThemeCodec.OCEAN_JSON) } }
+                    Selection("Eigenes", settings.themeJson.isNotBlank() && !isPrincess && !isOcean) { showThemeEditor = true }
+                }
+                activeTheme?.let { theme ->
+                    Box(Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(12.dp)).background(themeColor(theme.background))) {
+                        Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(theme.play, theme.volumeUp, theme.next).forEach { hex ->
+                                val color = themeColor(hex)
+                                Box(Modifier.size(36.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
+                                    Text("▶", color = themeIconColor(color))
+                                }
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(onClick = { showThemeEditor = true }) { Text("Design bearbeiten") }
+                Note("Importierte oder geänderte Designs werden erst nach „Anwenden“ übernommen. Ein ungültiger Import ändert das aktive Design nicht.")
             }
         }
         item {
