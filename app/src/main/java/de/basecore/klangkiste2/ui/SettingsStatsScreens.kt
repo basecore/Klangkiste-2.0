@@ -159,23 +159,6 @@ internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity
                 SettingSwitch("Akku-Anzeige im Kindermodus", "Zeigt Kindern den ungefähren Akkustand.", settings.showBatteryStatus) { v -> vm.updateSettings { it.copy(showBatteryStatus = v) } }
                 SettingSwitch("WLAN-Anzeige im Kindermodus", "Zeigt Kindern, ob WLAN verbunden ist.", settings.showWifiStatus) { v -> vm.updateSettings { it.copy(showWifiStatus = v) } }
                 HorizontalDivider()
-                Text("Hintergrund", style = MaterialTheme.typography.titleSmall)
-                val hasImage = !settings.backgroundUri.isNullOrBlank()
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Selection("KlangKiste-Original", settings.backgroundMode == "default") { vm.updateSettings { it.copy(backgroundMode = "default") } }
-                    Selection("Farbe", settings.backgroundMode == "color") { vm.updateSettings { it.copy(backgroundMode = "color") } }
-                    Selection(if (hasImage) "Eigenes Bild" else "Bild wählen", settings.backgroundMode == "image") {
-                        if (hasImage) vm.updateSettings { it.copy(backgroundMode = "image") }
-                        else pickBackground.launch(arrayOf("image/*"))
-                    }
-                }
-                if (settings.backgroundMode == "color") {
-                    BackgroundColorPalette(settings.backgroundColor) { hex -> vm.updateSettings { it.copy(backgroundColor = hex) } }
-                }
-                if (settings.backgroundMode == "image" && hasImage) {
-                    OutlinedButton(onClick = { pickBackground.launch(arrayOf("image/*")) }) { Text("Anderes Bild wählen") }
-                }
-                HorizontalDivider()
                 Text("Altersfilter: ${if (settings.maxAge >= 99) "Alle" else "bis ${settings.maxAge} Jahre"}", style = MaterialTheme.typography.titleSmall)
                 Note("Gilt für alle Hörspiele. Titel ohne Altersempfehlung bleiben erlaubt.")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -195,7 +178,27 @@ internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity
                     Selection("Ozean", isOcean) { vm.updateSettings { it.copy(themeJson = ThemeCodec.OCEAN_JSON) } }
                     Selection("Eigenes", settings.themeJson.isNotBlank() && !isPrincess && !isOcean) { showThemeEditor = true }
                 }
+                if (activeTheme == null) {
+                    HorizontalDivider()
+                    Text("Hintergrund", style = MaterialTheme.typography.titleSmall)
+                    val hasImage = !settings.backgroundUri.isNullOrBlank()
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Selection("KlangKiste-Original", settings.backgroundMode == "default") { vm.updateSettings { it.copy(backgroundMode = "default") } }
+                        Selection("Farbe", settings.backgroundMode == "color") { vm.updateSettings { it.copy(backgroundMode = "color") } }
+                        Selection(if (hasImage) "Eigenes Bild" else "Bild wählen", settings.backgroundMode == "image") {
+                            if (hasImage) vm.updateSettings { it.copy(backgroundMode = "image") }
+                            else pickBackground.launch(arrayOf("image/*"))
+                        }
+                    }
+                    if (settings.backgroundMode == "color") {
+                        BackgroundColorPalette(settings.backgroundColor) { hex -> vm.updateSettings { it.copy(backgroundColor = hex) } }
+                    }
+                    if (settings.backgroundMode == "image" && hasImage) {
+                        OutlinedButton(onClick = { pickBackground.launch(arrayOf("image/*")) }) { Text("Anderes Bild wählen") }
+                    }
+                }
                 activeTheme?.let { theme ->
+                    Text("Vorschau Kinderplayer", style = MaterialTheme.typography.titleSmall)
                     Box(Modifier.fillMaxWidth().height(72.dp).clip(RoundedCornerShape(12.dp)).background(themeColor(theme.background))) {
                         Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf(theme.play, theme.volumeUp, theme.next).forEach { hex ->
@@ -206,9 +209,13 @@ internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity
                             }
                         }
                     }
+                    Text("Vorschau Schlaf", style = MaterialTheme.typography.titleSmall)
+                    Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp)).background(themeColor(theme.sleepBackground)), contentAlignment = Alignment.Center) {
+                        Text("Schlafenszeit …", color = themeIconColor(themeColor(theme.sleepBackground)))
+                    }
                 }
                 OutlinedButton(onClick = { showThemeEditor = true }) { Text("Design bearbeiten") }
-                Note("Importierte oder geänderte Designs werden erst nach „Anwenden“ übernommen. Ein ungültiger Import ändert das aktive Design nicht.")
+                Note("Bei aktivem Design steuert das Design Tastenfarben sowie Kinderplayer- und Schlaf-Hintergrund. Importierte oder geänderte Designs werden erst nach „Anwenden“ übernommen. Ein ungültiger Import ändert das aktive Design nicht.")
             }
         }
         item {
