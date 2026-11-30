@@ -102,32 +102,26 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if ((childMode && settings.libraryEnabled) || showDice || sleepSeconds > 0 || dailySeconds != null) {
+                    if ((childMode && settings.libraryEnabled) || showDice || sleepSeconds > 0 || dailySeconds != null || showBattery || showWifi) {
                         if (childMode) {
                             Row(Modifier.fillMaxWidth().padding(end = 60.dp).heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     if (settings.libraryEnabled) RoundControl(Icons.Default.LibraryMusic, "Bibliothek", 48.dp, Color.White.copy(alpha = .85f), Navy, onOpenLibrary)
                                     if (showDice) DicePlayerControl(vm, settings.maxAge)
                                 }
-                                if (sleepSeconds > 0 || dailySeconds != null) {
-                                    Column(Modifier.widthIn(max = 136.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        if (sleepSeconds > 0) TimerBadge("Schlaf-Timer", sleepSeconds.toLong(), Icons.Default.Bedtime, Color(0xFFF1C40F))
-                                        dailySeconds?.let { TimerBadge("Resthörzeit", it, Icons.Default.Timer, Color(0xFF74B9FF)) }
-                                    }
+                                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (sleepSeconds > 0) TimerBadge(sleepSeconds.toLong(), Icons.Default.Bedtime, Color(0xFFF1C40F))
+                                    dailySeconds?.let { TimerBadge(it, Icons.Default.Timer, Color(0xFF74B9FF)) }
+                                    if (showBattery) StatusBadge(Icons.Default.BatteryFull, "Akku: ${batteryLevel ?: "unbekannt"} Prozent", if ((batteryLevel ?: 100) <= 20) Color(0xFFFF4757) else Color(0xFF55D993))
+                                    if (showWifi) StatusBadge(if (wifiConnected == true) Icons.Default.Wifi else Icons.Default.WifiOff, if (wifiConnected == true) "WLAN verbunden" else "Kein WLAN verbunden", if (wifiConnected == true) Color(0xFF55D993) else Color(0xFFFFAD5A))
                                 }
                             }
                         } else {
                             Row(Modifier.fillMaxWidth().padding(end = 60.dp).heightIn(min = 48.dp)) {
-                                TimerBadge("Schlaf-Timer", sleepSeconds.toLong(), Icons.Default.Bedtime, Color(0xFFF1C40F))
+                                if (sleepSeconds > 0) TimerBadge(sleepSeconds.toLong(), Icons.Default.Bedtime, Color(0xFFF1C40F))
                             }
                         }
                     } else if (childMode) Spacer(Modifier.height(52.dp))
-                    if (showBattery || showWifi) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (showBattery) StatusBadge(Icons.Default.BatteryFull, "Akku ${batteryLevel ?: "--"} %", "Akku: ${batteryLevel ?: "unbekannt"} Prozent", if ((batteryLevel ?: 100) <= 20) Color(0xFFFF4757) else Color(0xFF55D993))
-                            if (showWifi) StatusBadge(if (wifiConnected == true) Icons.Default.Wifi else Icons.Default.WifiOff, if (wifiConnected == true) "WLAN" else "Kein WLAN", if (wifiConnected == true) "WLAN verbunden" else "Kein WLAN verbunden", if (wifiConnected == true) Color(0xFF55D993) else Color(0xFFFFAD5A))
-                        }
-                    }
                     Text(title, Modifier.fillMaxWidth().background(Color.White.copy(alpha = .8f), RoundedCornerShape(15.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
                         color = Navy, fontWeight = FontWeight.ExtraBold, fontSize = if (childMode) 27.sp else 22.sp,
                         textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -216,23 +210,19 @@ private fun remainingListeningSeconds(): Long? {
 }
 
 @Composable
-private fun TimerBadge(label: String, seconds: Long, icon: ImageVector, tint: Color) {
-    Row(Modifier.background(Navy.copy(alpha = .92f), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-        Column {
-            Text(label, color = Gray, fontSize = 11.sp)
-            Text(formatTime(seconds * 1000L), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-        }
+private fun TimerBadge(seconds: Long, icon: ImageVector, tint: Color) {
+    Row(Modifier.background(Navy.copy(alpha = .92f), RoundedCornerShape(18.dp)).padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        Text(formatTime(seconds * 1000L), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
-private fun StatusBadge(icon: ImageVector, label: String, description: String, tint: Color) {
-    Row(Modifier.background(Navy.copy(alpha = .92f), RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 5.dp).semantics { contentDescription = description },
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+private fun StatusBadge(icon: ImageVector, description: String, tint: Color) {
+    Row(Modifier.background(Navy.copy(alpha = .92f), RoundedCornerShape(18.dp)).padding(8.dp).semantics { contentDescription = description },
+        verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
-        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }
 
