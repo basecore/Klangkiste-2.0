@@ -13,7 +13,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items as listItems
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Nfc
+import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -30,7 +35,9 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.room.withTransaction
 import de.basecore.klangkiste2.KlangKisteViewModel
+import de.basecore.klangkiste2.StorageOverview
 import de.basecore.klangkiste2.core.ImportFilter
+import de.basecore.klangkiste2.core.StorageFormatting
 import de.basecore.klangkiste2.data.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,6 +54,9 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
     val settings by vm.settings.collectAsState()
     val media: OfflineAudioViewModel = viewModel()
     val downloading by media.active.collectAsState()
+    val storage by vm.storageOverview.collectAsState()
+    val nfcCounts by vm.nfcCounts.collectAsState()
+    LaunchedEffect(Unit) { vm.refreshStorageOverview() }
     val smart = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let { uri -> vm.scanFolder(uri, true) } }
     val flat = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let { uri -> vm.scanFolder(uri, false) } }
     val repair = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let { uri -> vm.relinkFolder(uri, settings.storageMode == "copy") } }
@@ -75,6 +85,7 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Elternbereich", style = MaterialTheme.typography.headlineSmall, color = Color(0xFF74B9FF))
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Hörspiele suchen") })
+                StorageOverviewCard(storage, tracks.size)
                 AdminSection("Inhalte hinzufügen", section == "import", { section = if (section == "import") "" else "import" }) {
                     AdminAction("Kapitel je Unterordner bündeln") { smart.launch(null) }
                     ImportHint("Grüffelo/01.mp3 und Grüffelo/02.mp3 ergeben zusammen das Hörspiel „Grüffelo“. Dateien direkt im ausgewählten Ordner bleiben einzelne Titel.")
@@ -131,11 +142,17 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
                 onLongClickLabel = "Hörspiel markieren",
                 onLongClick = { menu = false; selecting = true; setMarked(true) }
             ), colors = CardDefaults.cardColors(containerColor = Color(0xFF42494C), contentColor = Color.White)) {
-                if (!settings.adminListView) CoverArt(track.coverUri, Modifier.fillMaxWidth().aspectRatio(1f))
+                if (!settings.adminListView) Box {
+                    CoverArt(track.coverUri, Modifier.fillMaxWidth().aspectRatio(1f))
+                    MediaLocationBadge(item, Modifier.align(Alignment.TopEnd).padding(8.dp))
+                }
                 Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (settings.adminListView && !selecting) CoverArt(track.coverUri, Modifier.size(48.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(track.title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(track.title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                            if ((nfcCounts[track.id] ?: 0) > 0) NfcBadge(nfcCounts[track.id] ?: 0)
+                        }
                         if (track.completed) Text("✓ Gehört", color = Color(0xFF8FF0AF), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
                         Text(if (busy) "Lädt …" else storageSummary(item), style = MaterialTheme.typography.bodySmall)
                         if (track.hiddenInLibrary) Text("Ausgeblendet", style = MaterialTheme.typography.bodySmall)
@@ -176,6 +193,50 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
         }
     }
     if (clear) DeleteConfirmation("Datenbank leeren?", "Tracks, NFC-Zuordnungen und Verlauf werden gelöscht.", { clear = false }) { vm.clearAll(); clear = false }
+}
+
+@Composable private fun StorageOverviewCard(storage: StorageOverview?, trackCount: Int) {
+    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF42494C), contentColor = Color.White)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Speicher", fontWeight = FontWeight.Bold)
+            if (storage == null) {
+                Text("Speicher wird berechnet …", style = MaterialTheme.typography.bodySmall)
+            } else {
+                Text("App-Speicher frei: ${StorageFormatting.formatBytes(storage.appFreeBytes)}", style = MaterialTheme.typography.bodySmall)
+                Text("Hörspiele/Lieder: $trackCount Titel · ${storage.audioPartCount} Audiodateien · ${StorageFormatting.formatBytes(storage.managedAudioBytes)} belegt", style = MaterialTheme.typography.bodySmall)
+                Text(if (storage.sdCardFreeBytes != null) "SD-Karte frei: ${StorageFormatting.formatBytes(storage.sdCardFreeBytes)}" else "SD-Karte nicht verfügbar", style = MaterialTheme.typography.bodySmall)
+                Text("Verknüpfte externe Dateien sind nicht im App-Speicher enthalten.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable private fun NfcBadge(count: Int) {
+    Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFF74B9FF), contentColor = Color.Black) {
+        Row(Modifier.padding(horizontal = 6.dp, vertical = 3.dp).semantics { contentDescription = "NFC-Zuordnung vorhanden" },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(Icons.Outlined.Nfc, contentDescription = null, modifier = Modifier.size(14.dp))
+            Text("$count", style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable private fun MediaLocationBadge(item: TrackWithAudio, modifier: Modifier = Modifier) {
+    val allManaged = item.audioParts.isNotEmpty() && item.audioParts.all { it.managedCopy }
+    val allLinked = item.audioParts.isNotEmpty() && item.audioParts.none { it.managedCopy }
+    val label = when {
+        item.audioParts.isEmpty() -> if (item.track.remoteAudioUrl.isNullOrBlank()) "Keine Datei" else "Nicht geladen"
+        allManaged -> "Intern"
+        allLinked -> "Verknüpft"
+        else -> "Gemischt"
+    }
+    val icon = if (allManaged) Icons.Outlined.Smartphone else Icons.Outlined.Link
+    Surface(modifier, shape = RoundedCornerShape(10.dp), color = Color.Black.copy(alpha = 0.65f), contentColor = Color.White) {
+        Row(Modifier.padding(horizontal = 6.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp))
+            Text(label, style = MaterialTheme.typography.labelSmall)
+        }
+    }
 }
 
 private fun storageSummary(item: TrackWithAudio): String = when {

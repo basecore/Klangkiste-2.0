@@ -16,6 +16,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
@@ -59,6 +61,8 @@ data class AudioPartEntity(
 @Entity(tableName = "nfc_tags", foreignKeys = [ForeignKey(entity = TrackEntity::class, parentColumns = ["id"], childColumns = ["trackId"], onDelete = ForeignKey.CASCADE)])
 data class NfcTagEntity(@PrimaryKey val uid: String, val trackId: String, val createdAt: Long = System.currentTimeMillis())
 
+data class NfcTagCount(val trackId: String, val count: Int)
+
 @Entity(tableName = "playback_events", indices = [Index("timestamp"), Index("trackId"), Index(value = ["legacyId"], unique = true)])
 data class PlaybackEventEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -87,7 +91,9 @@ data class AppSettingsEntity(
     val adminListView: Boolean = true,
     val storageMode: String = "reference",
     val ttsEnabled: Boolean = false,
-    val lastTrackId: String? = null
+    val lastTrackId: String? = null,
+    val showBatteryStatus: Boolean = false,
+    val showWifiStatus: Boolean = false
 )
 
 data class TrackWithAudio(
@@ -113,6 +119,7 @@ data class TrackWithAudio(
 
 @Dao interface NfcTagDao {
     @Query("SELECT * FROM nfc_tags WHERE uid=:uid LIMIT 1") suspend fun get(uid: String): NfcTagEntity?
+    @Query("SELECT trackId, COUNT(*) AS count FROM nfc_tags GROUP BY trackId") fun observeCounts(): Flow<List<NfcTagCount>>
     @Upsert suspend fun upsert(tag: NfcTagEntity)
     @Query("DELETE FROM nfc_tags") suspend fun clear()
 }
@@ -130,7 +137,7 @@ data class TrackWithAudio(
     @Query("DELETE FROM playback_events") suspend fun clear()
 }
 
-@Database(entities = [TrackEntity::class, AudioPartEntity::class, NfcTagEntity::class, PlaybackEventEntity::class, AppSettingsEntity::class], version = 1, exportSchema = false)
+@Database(entities = [TrackEntity::class, AudioPartEntity::class, NfcTagEntity::class, PlaybackEventEntity::class, AppSettingsEntity::class], version = 2, exportSchema = false)
 abstract class KlangKisteDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
     abstract fun audioPartDao(): AudioPartDao
@@ -138,9 +145,17 @@ abstract class KlangKisteDatabase : RoomDatabase() {
     abstract fun settingsDao(): SettingsDao
     abstract fun statsDao(): StatsDao
     companion object {
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN showBatteryStatus INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN showWifiStatus INTEGER NOT NULL DEFAULT 0")
+            }
+        }
         @Volatile private var instance: KlangKisteDatabase? = null
         fun get(context: Context): KlangKisteDatabase = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(context.applicationContext, KlangKisteDatabase::class.java, "klangkiste-2.db").build().also { instance = it }
+            instance ?: Room.databaseBuilder(context.applicationContext, KlangKisteDatabase::class.java, "klangkiste-2.db")
+                .addMigrations(MIGRATION_1_2)
+                .build().also { instance = it }
         }
     }
 }

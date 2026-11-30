@@ -1,13 +1,21 @@
 package de.basecore.klangkiste2.ui
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
 import android.net.Uri
+import android.os.BatteryManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -35,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import de.basecore.klangkiste2.KlangKisteViewModel
 import de.basecore.klangkiste2.R
 import de.basecore.klangkiste2.core.DailyListeningLedger
@@ -63,6 +72,10 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
     val notice = if (childMode) rememberChildListeningNotice(playing, volume) else null
     val preferences = rememberKidsLibraryPreferences()
     val showDice = childMode && preferences.randomEnabled
+    val showBattery = childMode && settings.showBatteryStatus
+    val showWifi = childMode && settings.showWifiStatus
+    val batteryLevel by produceBatteryLevel(showBattery)
+    val wifiConnected by produceWifiConnected(showWifi)
     val title = active?.track?.title ?: "Bereit zum Spielen!"
     val bg = remember(settings.backgroundColor) { runCatching { Color(AndroidColor.parseColor(settings.backgroundColor)) }.getOrDefault(Navy) }
     val coverShape = RoundedCornerShape(20.dp)
@@ -90,23 +103,23 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if ((childMode && settings.libraryEnabled) || showDice || sleepSeconds > 0 || dailySeconds != null) {
+                    if ((childMode && settings.libraryEnabled) || showDice || sleepSeconds > 0 || dailySeconds != null || showBattery || showWifi) {
                         if (childMode) {
-                            Row(Modifier.fillMaxWidth().padding(end = 60.dp).heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(end = 60.dp).heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     if (settings.libraryEnabled) RoundControl(Icons.Default.LibraryMusic, "Bibliothek", 48.dp, Color.White.copy(alpha = .85f), Navy, onOpenLibrary)
                                     if (showDice) DicePlayerControl(vm, settings.maxAge)
                                 }
-                                if (sleepSeconds > 0 || dailySeconds != null) {
-                                    Column(Modifier.widthIn(max = 136.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        if (sleepSeconds > 0) TimerBadge("Schlaf-Timer", sleepSeconds.toLong(), Icons.Default.Bedtime, Color(0xFFF1C40F))
-                                        dailySeconds?.let { TimerBadge("Resthörzeit", it, Icons.Default.Timer, Color(0xFF74B9FF)) }
-                                    }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                    if (sleepSeconds > 0) TimerBadge(sleepSeconds.toLong(), Icons.Default.Bedtime, Color(0xFFF1C40F))
+                                    dailySeconds?.let { TimerBadge(it, Icons.Default.Timer, Color(0xFF74B9FF)) }
+                                    if (showBattery) StatusBadge(Icons.Default.BatteryFull, "Akku: ${batteryLevel ?: "unbekannt"} Prozent", if ((batteryLevel ?: 100) <= 20) Color(0xFFFF4757) else Color(0xFF55D993))
+                                    if (showWifi) StatusBadge(if (wifiConnected == true) Icons.Default.Wifi else Icons.Default.WifiOff, if (wifiConnected == true) "WLAN verbunden" else "Kein WLAN verbunden", if (wifiConnected == true) Color(0xFF55D993) else Color(0xFFFFAD5A))
                                 }
                             }
                         } else {
                             Row(Modifier.fillMaxWidth().padding(end = 60.dp).heightIn(min = 48.dp)) {
-                                TimerBadge("Schlaf-Timer", sleepSeconds.toLong(), Icons.Default.Bedtime, Color(0xFFF1C40F))
+                                if (sleepSeconds > 0) TimerBadge(sleepSeconds.toLong(), Icons.Default.Bedtime, Color(0xFFF1C40F))
                             }
                         }
                     } else if (childMode) Spacer(Modifier.height(52.dp))
@@ -198,14 +211,19 @@ private fun remainingListeningSeconds(): Long? {
 }
 
 @Composable
-private fun TimerBadge(label: String, seconds: Long, icon: ImageVector, tint: Color) {
-    Row(Modifier.background(Navy.copy(alpha = .92f), RoundedCornerShape(18.dp)).padding(horizontal = 14.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
-        Column {
-            Text(label, color = Gray, fontSize = 11.sp)
-            Text(formatTime(seconds * 1000L), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-        }
+private fun TimerBadge(seconds: Long, icon: ImageVector, tint: Color) {
+    Row(Modifier.background(Navy.copy(alpha = .92f), RoundedCornerShape(18.dp)).padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        Text(formatTime(seconds * 1000L), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun StatusBadge(icon: ImageVector, description: String, tint: Color) {
+    Row(Modifier.background(Navy.copy(alpha = .92f), RoundedCornerShape(18.dp)).padding(8.dp).semantics { contentDescription = description },
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -226,6 +244,51 @@ private fun FullBackground(uri: String) {
     val bitmap = image
     if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     else Image(painterResource(R.drawable.kids_background), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+}
+
+@Composable
+private fun produceBatteryLevel(enabled: Boolean): State<Int?> {
+    val context = LocalContext.current
+    return produceState(initialValue = null, enabled) {
+        if (!enabled) {
+            value = null
+            return@produceState
+        }
+        val manager = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        value = manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 1..100 }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+                if (level >= 0 && scale > 0) value = ((level * 100) / scale)
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        awaitDispose { context.unregisterReceiver(receiver) }
+    }
+}
+
+@Composable
+private fun produceWifiConnected(enabled: Boolean): State<Boolean?> {
+    val context = LocalContext.current
+    return produceState(initialValue = null, enabled) {
+        if (!enabled) {
+            value = null
+            return@produceState
+        }
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        fun isConnected(): Boolean {
+            val network = manager.activeNetwork
+            val capabilities = network?.let { manager.getNetworkCapabilities(it) }
+            return capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&
+                capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        }
+        value = isConnected()
+        while (true) {
+            delay(5000)
+            value = isConnected()
+        }
+    }
 }
 
 @Composable
