@@ -1,6 +1,8 @@
 package de.basecore.klangkiste2.playback
 
 import android.content.Intent
+import android.media.MediaPlayer
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -22,6 +24,8 @@ class PlaybackService : MediaSessionService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val rules by lazy { getSharedPreferences("parental_rules", MODE_PRIVATE) }
     private val ledger by lazy { DailyListeningLedger(getSharedPreferences("parental_listening", MODE_PRIVATE)) }
+    private val voicePrompts by lazy { CustomVoicePromptManager(this) }
+    private var promptPlayer: MediaPlayer? = null
     private var remainingMs = 0L
     private var playingSince: Long? = null
     private var schedule = ParentalSchedule()
@@ -90,7 +94,21 @@ class PlaybackService : MediaSessionService() {
         account(now)
         if (!player.playWhenReady) { restoreVolume(); return }
         val used = ledger.listenedMs(now)
-        if (!ageAllowed(player.currentMediaItem?.mediaId) || schedule.blockedAt(now, used) != null) {
+        if (!ageAllowed(player.currentMediaItem?.mediaId)) {
+            player.pause()
+            restoreVolume()
+            return
+        }
+        if (schedule.blockedAt(now, used) != null) {
+            if (player.isPlaying) {
+                val daily = schedule.limitsMinutes[now.dayOfWeek] ?: 0
+                val prompt = if (daily > 0 && used >= daily * 60_000L) {
+                    CustomVoicePrompt.LISTENING_TIME_USED_UP
+                } else {
+                    CustomVoicePrompt.QUIET_TIME
+                }
+                playVoicePrompt(prompt)
+            }
             player.pause()
             restoreVolume()
             return
@@ -179,11 +197,48 @@ class PlaybackService : MediaSessionService() {
         handler.removeCallbacks(tick)
         rules.unregisterOnSharedPreferenceChangeListener(ruleListener)
         scope.cancel()
+        releaseVoicePromptPlayer()
         session?.release()
         session = null
         player.release()
         super.onDestroy()
     }
+
+    private fun playVoicePrompt(prompt: CustomVoicePrompt) {
+        releaseVoicePromptPlayer()
+        when (val source = voicePrompts.source(prompt)) {
+            is VoicePromptSource.Saved -> {
+                runCatching { MediaPlayer.create(this, Uri.fromFile(source.file)) }
+                    .getOrNull()
+                    ?.let(::startVoicePromptPlayer)
+            }
+            is VoicePromptSource.Bundled -> {
+                runCatching { MediaPlayer.create(this, source.resourceId) }
+                    .getOrNull()
+                    ?.let(::startVoicePromptPlayer)
+            }
+            VoicePromptSource.Unavailable -> Unit
+        }
+    }
+
+    private fun startVoicePromptPlayer(newPlayer: MediaPlayer) {
+        promptPlayer = newPlayer
+        newPlayer.setOnCompletionListener { current ->
+            if (promptPlayer === current) releaseVoicePromptPlayer()
+        }
+        newPlayer.setOnErrorListener { current, _, _ ->
+            if (promptPlayer === current) releaseVoicePromptPlayer()
+            true
+        }
+        newPlayer.start()
+    }
+
+    private fun releaseVoicePromptPlayer() {
+        val current = promptPlayer
+        promptPlayer = null
+        current?.release()
+    }
+
     companion object {
         const val ACTION_SET_SLEEP = "de.basecore.klangkiste2.action.SET_SLEEP"
         const val ACTION_CANCEL_SLEEP = "de.basecore.klangkiste2.action.CANCEL_SLEEP"

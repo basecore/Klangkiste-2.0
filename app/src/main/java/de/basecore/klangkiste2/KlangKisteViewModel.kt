@@ -20,7 +20,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.room.withTransaction
-import de.basecore.klangkiste2.core.CueParserJson
+import de.basecore.klangkiste2.core.*
 import de.basecore.klangkiste2.data.*
 import de.basecore.klangkiste2.playback.PlaybackService
 import kotlinx.coroutines.*
@@ -85,6 +85,15 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  private val importer by lazy { ImportCoordinator(app,db,viewModelScope){ _message.value=it } }
  val candidates get()=importer.candidates
 
+ private val voicePrompts by lazy { CustomVoicePromptManager(app) }
+ private val _voiceRecordingPrompt=MutableStateFlow<CustomVoicePrompt?>(null)
+ val voiceRecordingPrompt=_voiceRecordingPrompt.asStateFlow()
+ private val _voiceHasRecording=MutableStateFlow<Map<CustomVoicePrompt,Boolean>>(emptyMap())
+ val voiceHasRecording=_voiceHasRecording.asStateFlow()
+ private val _voicePromptStatus=MutableStateFlow<Map<CustomVoicePrompt,String>>(emptyMap())
+ val voicePromptStatus=_voicePromptStatus.asStateFlow()
+ private var voicePlayer:MediaPlayer?=null
+
  private val listener=object:Player.Listener{
   override fun onIsPlayingChanged(playing:Boolean){
    _isPlaying.value=playing
@@ -110,6 +119,7 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
   viewModelScope.launch{db.nfcTagDao().observeCounts().collect{counts->_nfcCounts.value=counts.associate{it.trackId to it.count}}}
   viewModelScope.launch{tracks.collect{refreshStorageOverview()}}
   connectController()
+  refreshVoicePrompts()
   tts = TextToSpeech(app) { status ->
    val engine = tts
    val germanVoice = engine?.voices?.firstOrNull { it.locale.language.equals("de", true) && !it.isNetworkConnectionRequired }
@@ -151,7 +161,7 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  fun togglePlay(){val c=controller;if(c==null||c.mediaItemCount==0){_message.value="Wähle zuerst ein Hörspiel.";return};if(c.isPlaying)c.pause()else c.play()}
  fun seekTo(ms:Long){controller?.seekTo(ms.coerceAtLeast(0))}
  fun skipForward(){controller?.let{it.seekTo((it.currentPosition+30000).coerceAtMost(it.duration.takeIf{d->d!=C.TIME_UNSET&&d>0}?:Long.MAX_VALUE));logAsync("seek",_currentTrackId.value,"+30 Sekunden")}}
- fun skipBack(){controller?.let{it.seekTo((it.currentPosition-30000).coerceAtLeast(0));logAsync("seek",_currentTrackId.value,"-30 Sekunden")}}
+ fun skipBack(){controller?.let{it.seekTo((it.currentPosition-30000).coerceAtLeast(0));logAsync("control",_currentTrackId.value,"Reset")}}
  fun restartPlaylist(){controller?.seekTo(0,0);logAsync("control",_currentTrackId.value,"Reset")}
  fun nextFileOrCue(){val c=controller?:return;val track=tracks.value.firstOrNull{it.track.id==_currentTrackId.value}?.track;val chapter=track?.cueJson?.let{CueParserJson.parse(it)}.orEmpty().firstOrNull{it.timeSeconds*1000>c.currentPosition+2000};if(chapter!=null){c.seekTo(c.currentMediaItemIndex,(chapter.timeSeconds*1000).toLong())}else if(c.currentMediaItemIndex+1<c.mediaItemCount)c.seekToNextMediaItem()else _message.value="Ende der Playlist"}
  private fun playbackGain():Float{val level=_volume.value.coerceIn(0f,1f)*settings.value.maxVolume.coerceIn(0f,1f);return level*level}
@@ -187,10 +197,16 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  }
  private fun playSleepSound(){
   releaseSleepSound()
+  releaseVoicePlayer()
   val gain=playbackGain()
   if(gain==0f)return
   runCatching{
-   val player=MediaPlayer.create(app,R.raw.gutenacht)?:return
+   val player=when(val source=voicePrompts.source(CustomVoicePrompt.GOODNIGHT)){
+    is VoicePromptSource.Saved -> MediaPlayer.create(app,Uri.fromFile(source.file))
+    is VoicePromptSource.Bundled -> MediaPlayer.create(app,source.resourceId)
+    VoicePromptSource.Unavailable -> null
+   } ?: MediaPlayer.create(app,R.raw.gutenacht)
+   if(player==null)return
    sleepPlayer=player
    player.setVolume(gain,gain)
    player.setOnCompletionListener{if(sleepPlayer===it)releaseSleepSound()}
@@ -212,6 +228,136 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  fun onNfcTag(uid:String){viewModelScope.launch{val normalized=uid.replace(Regex("[:\\-\\s]"),"").uppercase(Locale.ROOT);log("scan",_currentTrackId.value,0.0,uid);if(_isChildMode.value){val id=db.nfcTagDao().get(normalized)?.trackId?:return@launch;val item=tracks.value.firstOrNull{it.track.id==id};if(item!=null)playTrack(item)else _message.value="Unbekannter NFC-Tag."}else{val target=pairingTrackId;if(target!=null){db.nfcTagDao().upsert(NfcTagEntity(normalized,target));pairingTrackId=null;_message.value="NFC-Tag gespeichert."}else _message.value="NFC-Tag erkannt: $uid"}}}
  fun speakTitle(title:String){if(!_ttsAvailable.value){_message.value=ttsStatus;return};tts?.speak(title,TextToSpeech.QUEUE_FLUSH,null,"klangkiste-title")}
  fun clearAll(){viewModelScope.launch{controller?.stop();db.withTransaction{db.trackDao().deleteAll();db.nfcTagDao().clear();db.statsDao().clear()};_message.value="Bibliothek und Verlauf geleert."}}
+
+ fun refreshVoicePrompts(){
+  _voiceHasRecording.value=CustomVoicePrompt.entries.associateWith{voicePrompts.hasSaved(it)}
+ }
+
+ fun startVoiceRecording(prompt:CustomVoicePrompt){
+  viewModelScope.launch{
+   if(voicePrompts.isRecording)return@launch
+   controller?.pause()
+   releaseVoicePlayer()
+   if(voicePrompts.startRecording(prompt)){
+    _voiceRecordingPrompt.value=prompt
+    _message.value="Aufnahme läuft. Tippe auf „Aufnahme stoppen“, wenn du fertig bist."
+   }else{
+    _message.value="Aufnahme konnte nicht gestartet werden."
+   }
+  }
+ }
+
+ fun stopVoiceRecording(){
+  if(!voicePrompts.isRecording)return
+  val ok=voicePrompts.stopRecording()
+  _voiceRecordingPrompt.value=null
+  _message.value=if(ok){
+   "Aufnahme beendet. Du kannst sie anhören und speichern."
+  }else{
+   "Aufnahme konnte nicht beendet werden."
+  }
+ }
+
+ fun discardVoiceRecording(prompt:CustomVoicePrompt){
+  if(voicePrompts.activePrompt()==prompt){
+   voicePrompts.discardRecording(prompt)
+   _voiceRecordingPrompt.value=null
+   _message.value="Aufnahme verworfen."
+  }
+ }
+
+ fun saveVoiceRecording(prompt:CustomVoicePrompt){
+  if(voicePrompts.activePrompt()!=prompt)return
+  if(voicePrompts.commitRecording(prompt)){
+   refreshVoicePrompts()
+   _message.value="Sprachansage gespeichert."
+  }else{
+   _message.value="Die Aufnahme ist leer oder konnte nicht gespeichert werden."
+  }
+ }
+
+ fun resetVoicePrompt(prompt:CustomVoicePrompt){
+  if(voicePrompts.activePrompt()==prompt){
+   voicePrompts.discardRecording(prompt)
+   _voiceRecordingPrompt.value=null
+  }
+  releaseVoicePlayer()
+  voicePrompts.reset(prompt)
+  refreshVoicePrompts()
+  _message.value="Standardansage wiederhergestellt."
+ }
+
+ fun playVoicePrompt(prompt:CustomVoicePrompt){
+  releaseVoicePlayer()
+  when(val source=voicePrompts.source(prompt)){
+   is VoicePromptSource.Saved -> {
+    val player=runCatching{MediaPlayer.create(app,Uri.fromFile(source.file))}.getOrNull()
+    if(player!=null){
+     startVoicePlayer(player)
+    }else{
+     fallbackToBundledVoicePrompt(prompt)
+    }
+   }
+   is VoicePromptSource.Bundled -> {
+    val player=runCatching{MediaPlayer.create(app,source.resourceId)}.getOrNull()
+    if(player!=null){
+     startVoicePlayer(player)
+    }else{
+     _message.value="Standardansage nicht verfügbar."
+    }
+   }
+   VoicePromptSource.Unavailable -> {
+    _message.value="Keine Ansage verfügbar. Nehme im Elternbereich eine eigene Ansage auf."
+   }
+  }
+ }
+
+ fun playVoicePreview(prompt:CustomVoicePrompt){
+  releaseVoicePlayer()
+  if(voicePrompts.activePrompt()==prompt){
+   val temporary=voicePrompts.tempFile(prompt)
+   if(temporary.isFile&&temporary.length()>0L){
+    val player=runCatching{MediaPlayer.create(app,Uri.fromFile(temporary))}.getOrNull()
+    if(player!=null){
+     startVoicePlayer(player)
+    }else{
+     _message.value="Die Aufnahme kann nicht abgespielt werden."
+    }
+   }else{
+    _message.value="Noch keine Aufnahme vorhanden."
+   }
+  }else{
+   playVoicePrompt(prompt)
+  }
+ }
+
+ private fun fallbackToBundledVoicePrompt(prompt:CustomVoicePrompt){
+  if(prompt!=CustomVoicePrompt.GOODNIGHT){
+   _message.value="Keine Ansage verfügbar."
+   return
+  }
+  val player=runCatching{MediaPlayer.create(app,R.raw.gutenacht)}.getOrNull()
+  if(player!=null){
+   startVoicePlayer(player)
+  }else{
+   _message.value="Standardansage nicht verfügbar."
+  }
+ }
+
+ private fun startVoicePlayer(player:MediaPlayer){
+  val gain=playbackGain()
+  player.setVolume(gain,gain)
+  player.setOnCompletionListener{if(voicePlayer===it)releaseVoicePlayer()}
+  player.setOnErrorListener{current,_,_->if(voicePlayer===current)releaseVoicePlayer();true}
+  voicePlayer=player
+  player.start()
+ }
+
+ private fun releaseVoicePlayer(){
+  val player=voicePlayer
+  voicePlayer=null
+  player?.release()
+ }
 
  fun refreshStorageOverview(){viewModelScope.launch(Dispatchers.IO){
   val items=tracks.value
@@ -288,5 +434,5 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  fun installOhrkaCatalog()=importer.installOhrkaCatalog()
  fun loadOnlineExamples()=importer.loadOnlineExamples()
 
- override fun onCleared(){progressJob?.cancel();sleepJob?.cancel();releaseSleepSound();controller?.removeListener(listener);controller?.release();tts?.stop();tts?.shutdown();super.onCleared()}
+ override fun onCleared(){progressJob?.cancel();sleepJob?.cancel();releaseSleepSound();releaseVoicePlayer();voicePrompts.release();controller?.removeListener(listener);controller?.release();tts?.stop();tts?.shutdown();super.onCleared()}
 }
