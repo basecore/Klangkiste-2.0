@@ -125,7 +125,6 @@ class CustomVoicePromptManager(private val context: Context) {
     fun stopRecording(): Boolean {
         val current = recorder ?: return false
         recorder = null
-        activePrompt = null
         abandonAudioFocus()
 
         return try {
@@ -139,13 +138,8 @@ class CustomVoicePromptManager(private val context: Context) {
     }
 
     fun discardRecording(prompt: CustomVoicePrompt) {
-        if (recorder != null && activePrompt == prompt) {
-            val current = recorder
-            recorder = null
+        if (activePrompt == prompt) {
             activePrompt = null
-            abandonAudioFocus()
-            runCatching { current?.stop() }
-            runCatching { current?.release() }
         }
         runCatching { tempFile(prompt).delete() }
     }
@@ -162,13 +156,20 @@ class CustomVoicePromptManager(private val context: Context) {
         }
 
         val committed = temporary.renameTo(target)
-        if (!committed) {
+        if (committed) {
+            if (activePrompt == prompt) {
+                activePrompt = null
+            }
+        } else {
             runCatching { temporary.delete() }
         }
         return committed
     }
 
     fun reset(prompt: CustomVoicePrompt) {
+        if (activePrompt == prompt) {
+            activePrompt = null
+        }
         runCatching { file(prompt).delete() }
     }
 

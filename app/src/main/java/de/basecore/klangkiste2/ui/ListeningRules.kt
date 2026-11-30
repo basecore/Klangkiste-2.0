@@ -7,8 +7,10 @@ import android.app.TimePickerDialog
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -16,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.input.KeyboardType
@@ -256,7 +259,19 @@ private fun VoicePromptCard(
 
     OutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(prompt.title, style = MaterialTheme.typography.titleSmall)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(prompt.title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                if (recording) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            Modifier
+                                .size(10.dp)
+                                .background(Color.Red, CircleShape)
+                        )
+                        Text("Aufnahme läuft", color = Color.Red, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
             RuleNote(prompt.defaultText)
             if (!prompt.hasBundledFallback) {
                 RuleNote("Für diese Ansage ist derzeit keine Standarddatei enthalten. Ohne gespeicherte Aufnahme erfolgt keine Wiedergabe.")
@@ -280,8 +295,8 @@ private fun VoicePromptCard(
                     }
                     if (saved) {
                         TextButton(onClick = { vm.playVoicePreview(prompt) }) { Text("Aufnahme anhören") }
-                        TextButton(onClick = { vm.resetVoicePrompt(prompt) }) { Text("Zurücksetzen") }
                     }
+                    TextButton(onClick = { vm.resetVoicePrompt(prompt) }) { Text("Zurücksetzen") }
                 }
             }
         }
