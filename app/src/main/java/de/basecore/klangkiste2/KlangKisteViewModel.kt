@@ -8,6 +8,8 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Environment
 import android.os.StatFs
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.speech.tts.TextToSpeech
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -34,7 +36,15 @@ data class StorageOverview(
     val managedAudioBytes: Long,
     val trackCount: Int,
     val audioPartCount: Int,
-    val linkedAudioPartCount: Int
+    val linkedAudioPartCount: Int,
+    val internalTotalBytes: Long,
+    val sdTotalBytes: Long?,
+    val internalAudioBytes: Long,
+    val sdAudioBytes: Long,
+    val linkedInternalCount: Int,
+    val linkedInternalBytes: Long,
+    val linkedSdCount: Int,
+    val linkedSdBytes: Long
 )
 
 class KlangKisteViewModel(application:Application):AndroidViewModel(application){
@@ -140,10 +150,10 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  }
  fun togglePlay(){val c=controller;if(c==null||c.mediaItemCount==0){_message.value="Wähle zuerst ein Hörspiel.";return};if(c.isPlaying)c.pause()else c.play()}
  fun seekTo(ms:Long){controller?.seekTo(ms.coerceAtLeast(0))}
- fun skipForward(){controller?.let{it.seekTo((it.currentPosition+30000).coerceAtMost(it.duration.takeIf{d->d>0&&d!=C.TIME_UNSET}?:Long.MAX_VALUE))};logAsync("seek",_currentTrackId.value,"+30 Sekunden")}
- fun skipBack(){controller?.let{it.seekTo((it.currentPosition-30000).coerceAtLeast(0))};logAsync("seek",_currentTrackId.value,"-30 Sekunden")}
+ fun skipForward(){controller?.let{it.seekTo((it.currentPosition+30000).coerceAtMost(it.duration.takeIf{d->d!=C.TIME_UNSET&&d>0}?:Long.MAX_VALUE));logAsync("seek",_currentTrackId.value,"+30 Sekunden")}}
+ fun skipBack(){controller?.let{it.seekTo((it.currentPosition-30000).coerceAtLeast(0));logAsync("seek",_currentTrackId.value,"-30 Sekunden")}}
  fun restartPlaylist(){controller?.seekTo(0,0);logAsync("control",_currentTrackId.value,"Reset")}
- fun nextFileOrCue(){val c=controller?:return;val track=tracks.value.firstOrNull{it.track.id==_currentTrackId.value}?.track;val chapter=track?.cueJson?.let{CueParserJson.parse(it)}.orEmpty().firstOrNull{it.timeSeconds*1000>c.currentPosition+2000};if(chapter!=null){c.seekTo(c.currentMediaItemIndex.coerceAtLeast(0),(chapter.timeSeconds*1000).toLong());logAsync("seek",_currentTrackId.value,"Kapitel ${chapter.title}")}else if(c.currentMediaItemIndex+1<c.mediaItemCount)c.seekToNextMediaItem()else _message.value="Ende der Playlist"}
+ fun nextFileOrCue(){val c=controller?:return;val track=tracks.value.firstOrNull{it.track.id==_currentTrackId.value}?.track;val chapter=track?.cueJson?.let{CueParserJson.parse(it)}.orEmpty().firstOrNull{it.timeSeconds*1000>c.currentPosition+2000};if(chapter!=null){c.seekTo(c.currentMediaItemIndex,(chapter.timeSeconds*1000).toLong())}else if(c.currentMediaItemIndex+1<c.mediaItemCount)c.seekToNextMediaItem()else _message.value="Ende der Playlist"}
  private fun playbackGain():Float{val level=_volume.value.coerceIn(0f,1f)*settings.value.maxVolume.coerceIn(0f,1f);return level*level}
  fun adjustVolume(delta:Float){_volume.value=(_volume.value+delta).coerceIn(0f,1f);val gain=playbackGain();runCatching{controller?.volume=gain};runCatching{sleepPlayer?.setVolume(gain,gain)};logAsync("volume",_currentTrackId.value,"${(_volume.value*100).toInt()}%")}
  fun playTestTone(){runCatching{MediaPlayer.create(app,R.raw.limit)?.apply{val v=settings.value.maxVolume;setVolume(v*v,v*v);setOnCompletionListener{it.release()};start()}?:run{_message.value="Testton nicht verfügbar."}}.onFailure{_message.value="Testtonfehler: ${it.message}"}}
@@ -163,7 +173,7 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
   if(minutes>0&&_isPlaying.value)startSleepTimer(minutes)
  }
  private fun cancelRunningSleepTimer(){
-  sleepJob?.cancel();sleepJob=null;_sleepSeconds.value=0
+  sleepJob?.cancel();sleepJob=null
   app.startService(Intent(app,PlaybackService::class.java).setAction(PlaybackService.ACTION_CANCEL_SLEEP))
  }
  private fun startSleepTimer(minutes:Double){sleepJob?.cancel();val seconds=(minutes*60).toInt().coerceAtLeast(1);_sleepSeconds.value=seconds;app.startService(Intent(app,PlaybackService::class.java).setAction(PlaybackService.ACTION_SET_SLEEP).putExtra(PlaybackService.EXTRA_SECONDS,seconds.toLong()));sleepJob=viewModelScope.launch{while(_sleepSeconds.value>0&&isActive){delay(1000);if(_isPlaying.value)_sleepSeconds.value=(_sleepSeconds.value-1).coerceAtLeast(0)};if(_sleepSeconds.value==0&&isActive)startSleepView()}}
@@ -173,7 +183,7 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
   controller?.pause()
   logAsync("sleep_start",_currentTrackId.value,"Schlafansicht")
   playSleepSound()
-  sleepJob=viewModelScope.launch{delay(60000);_blackout.value=true;logAsync("sleep_blackout",_currentTrackId.value,"Schwarzer Overlay")}
+  sleepJob=viewModelScope.launch{delay(60000);_blackout.value=true;logAsync("sleep_blackout",_currentTrackId.value,"Schwarzes Overlay")}
  }
  private fun playSleepSound(){
   releaseSleepSound()
@@ -206,19 +216,65 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  fun refreshStorageOverview(){viewModelScope.launch(Dispatchers.IO){
   val items=tracks.value
   var managedBytes=0L
+  var internalAudioBytes=0L
+  var sdAudioBytes=0L
+  var linkedInternalCount=0
+  var linkedInternalBytes=0L
+  var linkedSdCount=0
+  var linkedSdBytes=0L
   var audioParts=0
   var linkedParts=0
   items.forEach{item->item.audioParts.forEach{part->
    audioParts++
-   if(part.managedCopy){managedBytes+=runCatching{File(Uri.parse(part.uriString).path).length()}.getOrDefault(0L)}
-   else linkedParts++
+   val bytes=fileSize(part.uriString)
+   if(part.managedCopy){
+    managedBytes+=bytes
+    internalAudioBytes+=bytes
+   } else {
+    linkedParts++
+    if(isSdUri(part.uriString)){
+     sdAudioBytes+=bytes
+     linkedSdCount++
+     linkedSdBytes+=bytes
+    } else {
+     internalAudioBytes+=bytes
+     linkedInternalCount++
+     linkedInternalBytes+=bytes
+    }
+   }
   }}
   val appFree=usableSpace(app.filesDir.absolutePath)
   val internalFree=usableSpace(Environment.getDataDirectory().absolutePath)
+  val internalTotal=totalSpace(Environment.getDataDirectory().absolutePath)
   val sdCard=app.getExternalFilesDirs(null).firstOrNull{it!=null&&Environment.isExternalStorageRemovable(it)}
-  _storageOverview.value=StorageOverview(appFree,internalFree,sdCard?.let{usableSpace(it.absolutePath)},managedBytes,items.size,audioParts,linkedParts)
+  val sdFree=sdCard?.let{usableSpace(it.absolutePath)}
+  val sdTotal=sdCard?.let{totalSpace(it.absolutePath)}
+  _storageOverview.value=StorageOverview(appFree,internalFree,sdFree,managedBytes,items.size,audioParts,linkedParts,internalTotal,sdTotal,internalAudioBytes,sdAudioBytes,linkedInternalCount,linkedInternalBytes,linkedSdCount,linkedSdBytes)
  }}
  private fun usableSpace(path:String):Long=runCatching{StatFs(path).availableBytes}.getOrDefault(0L)
+ private fun totalSpace(path:String):Long=runCatching{StatFs(path).totalBytes}.getOrDefault(0L)
+ private fun fileSize(raw:String):Long{
+  val uri=Uri.parse(raw)
+  return runCatching{
+   if(uri.scheme=="file") uri.path?.let{File(it).length()} ?: 0L
+   else app.contentResolver.query(uri,arrayOf(OpenableColumns.SIZE),null,null,null)?.use{cursor->
+    if(cursor.moveToFirst()) cursor.getLong(0) else 0L
+   } ?: 0L
+  }.getOrDefault(0L)
+ }
+ private fun isSdUri(raw:String):Boolean{
+  val uri=Uri.parse(raw)
+  if(uri.scheme=="file"){
+   val sd=app.getExternalFilesDirs(null).firstOrNull{it!=null&&Environment.isExternalStorageRemovable(it)}
+   return sd!=null&&uri.path?.startsWith(sd.absolutePath)==true
+  }
+  if(uri.authority=="com.android.externalstorage.documents"){
+   val id=runCatching{DocumentsContract.getDocumentId(uri)}.getOrNull()
+   val volume=id?.substringBefore(':') ?: ""
+   return volume.isNotBlank() && !volume.equals("primary", true)
+  }
+  return false
+ }
 
  fun scanFolder(uri:Uri,smart:Boolean)=importer.scanFolder(uri,smart)
  fun scanSelectedFiles(uris:List<Uri>)=importer.scanSelectedFiles(uris)
