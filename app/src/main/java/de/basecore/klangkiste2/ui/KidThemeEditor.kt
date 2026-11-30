@@ -254,6 +254,7 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
 
 private fun previewColor(value: String): Color = if (rgb.matches(value)) themeColor(value) else Color.LightGray
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThemeColorField(label: String, value: String, busy: Boolean, onChange: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
