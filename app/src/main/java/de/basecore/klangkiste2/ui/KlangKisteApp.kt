@@ -117,7 +117,7 @@ fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
     }
     Box(Modifier.fillMaxSize().background(ParentBackground)) {
         when {
-            sleep -> SleepOverlay(blackout) { requestParent() }
+            sleep -> SleepOverlay(blackout, settings) { requestParent() }
             child && childLibrary -> LibraryScreen(viewModel, tracks, settings, true) { viewModel.openChildLibrary(false) }
             child -> PlayerScreen(viewModel, active, settings, true) { viewModel.openChildLibrary(true) }
             else -> MaterialTheme(colorScheme = ParentColors) {
