@@ -6,6 +6,23 @@
 
 KlangKiste 2.0 ist eine native Android-Neuentwicklung auf Basis der Ideen, Gestaltung und Medien der [KlangKiste-PWA](https://github.com/basecore/klangkiste). Der Code ist KI-generiert und KI-gestützt weiterentwickelt. Die App ist weder ein PWA-Wrapper noch ein MuPiBox-Port und benötigt keine Google Play-Dienste.
 
+## Idee & Konzept
+
+**Idee und Konzept:** Sebastian Rößer  
+**Kontakt:** [basecore@gmx.de](mailto:basecore@gmx.de)  
+**GitHub-Projekt:** [github.com/basecore/Klangkiste-2.0](https://github.com/basecore/Klangkiste-2.0)
+
+**Entwickelt mit:** Perplexity mit @GitHub GPT-6.2 Sol  
+**Lizenz:** MIT
+
+Die App wurde als praktische, lokale Hörbox für Kinder entwickelt. Eigene Hörspiele, Musik und Sprachansagen bleiben auf dem Gerät; ein Konto, eine Cloud-Anmeldung oder Google Play-Dienste sind nicht erforderlich.
+
+## Standardstimme
+
+Standardmäßig verwendet KlangKiste 2.0 die Stimme **120101 – Gudrun** von [ttmaker.com](https://ttmaker.com).
+
+Falls die Sprachausgabe später erweitert wird, kann diese Standardzuordnung angepasst werden. Eigene Sprachansagen bleiben weiterhin lokal auf dem Gerät gespeichert.
+
 ## APK herunterladen
 
 1. Öffne [GitHub Releases](https://github.com/basecore/Klangkiste-2.0/releases). Wähle die reguläre Veröffentlichung, sobald verfügbar, und lade die `.apk` unter **Assets** herunter. Ein Eintrag mit „Pre-release“ ist eine Vorschau. Die automatisch erzeugten Quellcode-Archive sind keine Installationsdateien.
@@ -82,6 +99,10 @@ Die Hintergrundfarbe lässt sich über Farbfelder mit sichtbarer Auswahl und Vor
 
 Im Elternbereich zeigt die Speicherübersicht jetzt den internen Speicher und – falls vorhanden – die SD-Karte getrennt. Jeder Ring zeigt Belegung, freien Platz, die Belegung durch Hörspiele und Lieder sowie verknüpfte externe Dateien. NFC-zugeordnete Titel sind mit einem Badge gekennzeichnet. Die Funktion ist mit [PR #15](https://github.com/basecore/Klangkiste-2.0/pull/15) in `main` übernommen.
 
+### Umgesetzt: Fehler im Kindermodus
+
+Fehler im Kindermodus werden sofort angesagt und im Elternbereich sichtbar gemacht. Eine Ansage wird nicht unnötig wiederholt. Die Funktion ist mit [PR #19](https://github.com/basecore/Klangkiste-2.0/pull/19) in `main` übernommen.
+
 Die folgenden Ideen sind noch nicht umgesetzt. Reihenfolge und Machbarkeit sind offen; externe Integrationen hängen von kompatibler Hardware, verfügbaren Schnittstellen und den jeweiligen Nutzungsbedingungen ab.
 
 ### Wiedergabe, NFC und Erweiterungen
@@ -94,10 +115,9 @@ Die folgenden Ideen sind noch nicht umgesetzt. Reihenfolge und Machbarkeit sind 
 - **Eigene und importierbare Designs:** Tastenfarben und Hintergrund kombinieren und als Theme speichern. Denkbar sind ein Prinzessinnen-Design in Pink, Lila und Rosa oder ein blaues Design mit passendem Hintergrund. Community-Themes sollen sich separat erstellen und importieren lassen; geschützte Bilder nur bei geklärten Bildrechten.
 - **Optionale CoverFlow-Ansicht:** Wie beim früheren iPod horizontal durch große Hörspielcover blättern, zusätzlich zur bestehenden Bibliotheksansicht.
 
-### Fernverwaltung und Fehler melden
+### Fernverwaltung
 
 - **Elternzugang vom eigenen Smartphone:** Das Elternhandy mit der KlangKiste koppeln, um Statistik und Einstellungen anzusehen und Änderungen vorzunehmen, ohne das Kindergerät in die Hand nehmen zu müssen. Ein Zugriff im Heimnetz mit ausdrücklicher Kopplung wäre ein möglicher erster Schritt.
-- **Verständliche Meldungen und Fehlerberichte:** Bei ungültigen Eingaben oder Fehlern direkt erklären, was passiert ist und was als Nächstes hilft. Im Elternbereich eine Aktion „Fehler melden“ anbieten. Diagnoseinfos sollen vor dem Versand überprüfbar sein und nicht automatisch übertragen werden.
 
 ## Entwickeln und testen
 
@@ -109,3 +129,9 @@ bash ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
 [GitHub Actions](https://github.com/basecore/Klangkiste-2.0/actions/workflows/android-debug.yml) baut die Debug-APK und prüft die verpackten Originalmedien. Das Artefakt `KlangKiste-2.0-debug-apk` ist zum Testen gedacht. Siehe [Funktionsmatrix](FEATURE-MATRIX.md), [Fairphone-5-Testplan](docs/FAIRPHONE-5-TESTPLAN.md) und [Release-Notizen für 2.0.0](docs/RELEASE-NOTES-v2.0.0.md). Fehler bitte mit Modell, Android-Version, App-Version und Schritten zur Reproduktion unter [Issues](https://github.com/basecore/Klangkiste-2.0/issues) melden.
+
+## Lizenz
+
+Dieses Projekt steht unter der [MIT-Lizenz](LICENSE).
+
+Die MIT-Lizenz gilt für den Quellcode von KlangKiste 2.0. Sie gilt nicht automatisch für importierte Hörspiele, Musik, Cover, Bilder oder andere fremde Inhalte. Für diese Inhalte gelten die jeweiligen Nutzungsrechte und Lizenzen.
