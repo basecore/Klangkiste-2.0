@@ -117,9 +117,7 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
                 AdminSection("Kindersicherung", section == "control", { section = if (section == "control") "" else "control" }) {
                     AdminAction("Android-App-Pinning starten", onPinApp)
                 }
-                AdminSection("Sprachansagen", section == "voice", { section = if (section == "voice") "" else "voice" }) {
-                    VoicePromptsSection(vm)
-                }
+
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Gespeicherte Inhalte", fontWeight = FontWeight.Bold)
