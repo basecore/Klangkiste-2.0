@@ -190,7 +190,9 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
         scope.launch {
             try { block() }
             catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { message = "Datei konnte nicht verarbeitet werden. Das aktive Design bleibt unverändert." }
+            catch (error: Exception) {
+                message = "Datei konnte nicht verarbeitet werden: ${error.message ?: error::class.simpleName}. Das aktive Design bleibt unverändert."
+            }
             finally { busy = false }
         }
     }
@@ -204,8 +206,7 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
         if (uri != null) work {
             val image = withContext(Dispatchers.IO) {
                 val bytes = checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readLimited(MaxSourceImageBytes) }
-                decodeThemeBitmap(bytes).recycle()
-                Base64.getEncoder().encodeToString(bytes)
+                prepareImage(bytes)
             }
             draft = draft.copy(backgroundImageBase64 = image, backgroundMode = "image")
         }
@@ -214,8 +215,7 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
         if (uri != null) work {
             val image = withContext(Dispatchers.IO) {
                 val bytes = checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readLimited(MaxSourceImageBytes) }
-                decodeThemeBitmap(bytes).recycle()
-                Base64.getEncoder().encodeToString(bytes)
+                prepareImage(bytes)
             }
             draft = draft.copy(sleepBackgroundImageBase64 = image, sleepBackgroundMode = "image")
         }
