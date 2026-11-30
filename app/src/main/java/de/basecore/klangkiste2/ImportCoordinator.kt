@@ -6,6 +6,8 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import androidx.room.withTransaction
 import de.basecore.klangkiste2.core.CueParser
+import de.basecore.klangkiste2.core.ErrorMessages
+import de.basecore.klangkiste2.core.ErrorReport
 import de.basecore.klangkiste2.data.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +24,7 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import java.util.UUID
 
-class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,private val scope:CoroutineScope,private val message:(String)->Unit){
+class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,private val scope:CoroutineScope,private val message:(String)->Unit,private val onError:(ErrorReport)->Unit){
  private val app=context.applicationContext
  private val _candidates=MutableStateFlow<List<ImportCandidate>>(emptyList())
  val candidates=_candidates.asStateFlow()
@@ -37,7 +39,7 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
   runCatching{app.contentResolver.takePersistableUriPermission(treeUri,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)}
   val docs=withContext(Dispatchers.IO){walkTree(treeUri)}
   val audio=docs.filter{it.name.substringAfterLast('.',"").lowercase() in audioExt}
-  if(audio.isEmpty()){message("Keine unterstützten Audiodateien gefunden.");return@launch}
+  if(audio.isEmpty()){message("Keine unterstützten Audiodateien gefunden. Wähle einen Ordner mit MP3-, M4A-, OGG-, WAV-, FLAC- oder AAC-Dateien.");return@launch}
   val metadataDoc=docs.firstOrNull{it.name.equals("klangkiste.json",true)||it.name.lowercase().startsWith("klangkiste")&&it.name.endsWith(".json",true)}
   val metadata=metadataDoc?.let{runCatching{PwaBackupCodec.parse(readText(Uri.parse(it.uriString)))}.getOrNull()}
   val groups=audio.groupBy{f->val parent=f.relativePath.substringBeforeLast('/',"");if(smart)parent.ifBlank{"root_${f.baseName()}"}else parent+"/"+f.baseName()}
@@ -56,7 +58,7 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
  fun scanSelectedFiles(uris:List<Uri>){scope.launch{
   val docs=withContext(Dispatchers.IO){uris.mapNotNull{uri->runCatching{app.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)};val name=displayName(uri)?:return@mapNotNull null;PickedDocument(uri.toString(),name,name)}}
   val audio=docs.filter{it.name.substringAfterLast('.',"").lowercase() in audioExt}
-  if(audio.isEmpty()){message("Keine Audiodatei ausgewählt.");return@launch}
+  if(audio.isEmpty()){message("Keine Audiodatei ausgewählt. Wähle mindestens eine MP3-, M4A-, OGG-, WAV-, FLAC- oder AAC-Datei.");return@launch}
   val metadataFile=docs.firstOrNull{it.name.startsWith("klangkiste",true)&&it.name.endsWith(".json",true)}
   val metadata=metadataFile?.let{runCatching{PwaBackupCodec.parse(readText(Uri.parse(it.uriString)))}.getOrNull()}
   _candidates.value=audio.groupBy{it.baseName().lowercase()}.map{(_,group)->
@@ -69,22 +71,24 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
  }}
 
  fun importCandidates(selected:List<ImportCandidate>,copyToManaged:Boolean){scope.launch{
-  if(selected.isEmpty()){message("Nichts ausgewählt.");return@launch}
-  var count=0
-  selected.forEachIndexed{index,c->
-   message("Importiere ${index+1}/${selected.size}: ${c.title}")
-   val id=c.legacyTagId?.takeIf{it.isNotBlank()}?:UUID.randomUUID().toString()
-   val parts=c.audioFiles.mapIndexed{i,file->AudioPartEntity(trackId=id,position=i,uriString=storePicked(file,copyToManaged,"audio"),displayName=file.name,managedCopy=copyToManaged)}
-   var coverUri=c.cover?.let{storePicked(it,copyToManaged,"covers")}
-   if(coverUri==null&&c.remoteCoverUrl?.startsWith("https://")==true)coverUri=runCatching{downloadToManaged(c.remoteCoverUrl,c.coverFileName?:"cover.jpg","covers")}.getOrNull()
-   val cueText=c.cue?.let{runCatching{readText(Uri.parse(it.uriString))}.getOrNull()}?:c.remoteCueUrl?.takeIf{it.startsWith("https://")}?.let{runCatching{fetchText(it)}.getOrNull()}
-   val cueJson=cueText?.let{JSONArray(CueParser.parse(it).map{ch->JSONObject().put("title",ch.title).put("time",ch.timeSeconds)}).toString()}
-   val expected=c.expectedAudioNames.ifEmpty{c.audioFiles.map{it.name}}
-   val track=TrackEntity(id=id,title=c.title,description=c.description,ageRecommendation=c.ageRecommendation,genre=c.genre,runtimeMinutes=c.runtimeMinutes,tagsCsv=c.tags.joinToString("|"),coverUri=coverUri,coverFileName=c.coverFileName?:c.cover?.name,expectedAudioNamesJson=JSONArray(expected).toString(),cueJson=cueJson,remoteAudioUrl=c.remoteAudioUrl,legacyTagId=c.legacyTagId)
-   db.withTransaction{db.trackDao().upsert(track);if(parts.isNotEmpty()){db.audioPartDao().deleteForTrack(id);db.audioPartDao().upsertAll(parts)};c.legacyTagId?.takeIf{isRealTagId(it)}?.let{db.nfcTagDao().upsert(NfcTagEntity(it,id))}}
-   count++
-  }
-  _candidates.value=emptyList();message("$count Hörspiele importiert.")
+  if(selected.isEmpty()){message("Nichts ausgewählt. Hake mindestens einen Titel an.");return@launch}
+  runCatching{
+   var count=0
+   selected.forEachIndexed{index,c->
+    message("Importiere ${index+1}/${selected.size}: ${c.title}")
+    val id=c.legacyTagId?.takeIf{it.isNotBlank()}?:UUID.randomUUID().toString()
+    val parts=c.audioFiles.mapIndexed{i,file->AudioPartEntity(trackId=id,position=i,uriString=storePicked(file,copyToManaged,"audio"),displayName=file.name,managedCopy=copyToManaged)}
+    var coverUri=c.cover?.let{storePicked(it,copyToManaged,"covers")}
+    if(coverUri==null&&c.remoteCoverUrl?.startsWith("https://")==true)coverUri=runCatching{downloadToManaged(c.remoteCoverUrl,c.coverFileName?:"cover.jpg","covers")}.getOrNull()
+    val cueText=c.cue?.let{runCatching{readText(Uri.parse(it.uriString))}.getOrNull()}?:c.remoteCueUrl?.takeIf{it.startsWith("https://")}?.let{runCatching{fetchText(it)}.getOrNull()}
+    val cueJson=cueText?.let{JSONArray(CueParser.parse(it).map{ch->JSONObject().put("title",ch.title).put("time",ch.timeSeconds)}).toString()}
+    val expected=c.expectedAudioNames.ifEmpty{c.audioFiles.map{it.name}}
+    val track=TrackEntity(id=id,title=c.title,description=c.description,ageRecommendation=c.ageRecommendation,genre=c.genre,runtimeMinutes=c.runtimeMinutes,tagsCsv=c.tags.joinToString("|"),coverUri=coverUri,coverFileName=c.coverFileName?:c.cover?.name,expectedAudioNamesJson=JSONArray(expected).toString(),cueJson=cueJson,remoteAudioUrl=c.remoteAudioUrl,legacyTagId=c.legacyTagId)
+    db.withTransaction{db.trackDao().upsert(track);if(parts.isNotEmpty()){db.audioPartDao().deleteForTrack(id);db.audioPartDao().upsertAll(parts)};c.legacyTagId?.takeIf{isRealTagId(it)}?.let{db.nfcTagDao().upsert(NfcTagEntity(it,id))}}
+    count++
+   }
+   _candidates.value=emptyList();message("$count Hörspiele importiert.")
+  }.onFailure{onError(ErrorMessages.importFailed(it.message?:"Unbekannter Fehler"))}
  }}
 
  fun importBackup(uri:Uri,currentSettings:()->AppSettingsEntity){scope.launch{
@@ -100,25 +104,27 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
     backup.settings?.let{db.settingsDao().upsert(PwaBackupCodec.settingsFromPwa(it,currentSettings()))}
    }
    message("Backup importiert: ${backup.tracks.size} Einträge, ${backup.stats.size} Statistikereignisse. Fehlende Dateien anschließend verknüpfen.")
-  }.onFailure{message("Backup-Importfehler: ${it.message}")}
+  }.onFailure{onError(ErrorMessages.importFailed("Backup-Import: ${it.message}"))}
  }}
 
  fun exportBackup(uri:Uri,tracks:List<TrackWithAudio>,events:List<PlaybackEventEntity>,settings:AppSettingsEntity){scope.launch{
-  runCatching{val text=PwaBackupCodec.export(tracks,events,settings);withContext(Dispatchers.IO){app.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use{it.write(text)}?:error("Ausgabedatei nicht verfügbar")};message("Backup erstellt. Medienbytes sind nicht im JSON enthalten.")}.onFailure{message("Exportfehler: ${it.message}")}
+  runCatching{val text=PwaBackupCodec.export(tracks,events,settings);withContext(Dispatchers.IO){app.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use{it.write(text)}?:error("Ausgabedatei nicht verfügbar")};message("Backup erstellt. Medienbytes sind nicht im JSON enthalten.")}.onFailure{onError(ErrorMessages.generic("Export fehlgeschlagen: ${it.message}"))}
  }}
 
  fun relinkFolder(treeUri:Uri,copy:Boolean){scope.launch{
-  runCatching{app.contentResolver.takePersistableUriPermission(treeUri,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)}
-  val docs=withContext(Dispatchers.IO){walkTree(treeUri)};val byName=docs.groupBy{it.name};var fixed=0
-  db.trackDao().getAll().forEach{track->
-   val names=runCatching{JSONArray(track.expectedAudioNamesJson)}.getOrElse{JSONArray()}
-   if(db.audioPartDao().getForTrack(track.id).isEmpty()&&names.length()>0){
-    val parts=(0 until names.length()).mapNotNull{i->val name=names.optString(i);val doc=byName[name]?.firstOrNull()?:return@mapNotNull null;AudioPartEntity(trackId=track.id,position=i,uriString=storePicked(doc,copy,"audio"),displayName=doc.name,managedCopy=copy)}
-    if(parts.isNotEmpty()){db.audioPartDao().upsertAll(parts);fixed++}
+  runCatching{
+   runCatching{app.contentResolver.takePersistableUriPermission(treeUri,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)}
+   val docs=withContext(Dispatchers.IO){walkTree(treeUri)};val byName=docs.groupBy{it.name};var fixed=0
+   db.trackDao().getAll().forEach{track->
+    val names=runCatching{JSONArray(track.expectedAudioNamesJson)}.getOrElse{JSONArray()}
+    if(db.audioPartDao().getForTrack(track.id).isEmpty()&&names.length()>0){
+     val parts=(0 until names.length()).mapNotNull{i->val name=names.optString(i);val doc=byName[name]?.firstOrNull()?:return@mapNotNull null;AudioPartEntity(trackId=track.id,position=i,uriString=storePicked(doc,copy,"audio"),displayName=doc.name,managedCopy=copy)}
+     if(parts.isNotEmpty()){db.audioPartDao().upsertAll(parts);fixed++}
+    }
+    if(track.coverUri.isNullOrBlank()&&!track.coverFileName.isNullOrBlank()){byName[track.coverFileName]?.firstOrNull()?.let{db.trackDao().upsert(track.copy(coverUri=storePicked(it,copy,"covers")))}}
    }
-   if(track.coverUri.isNullOrBlank()&&!track.coverFileName.isNullOrBlank()){byName[track.coverFileName]?.firstOrNull()?.let{db.trackDao().upsert(track.copy(coverUri=storePicked(it,copy,"covers")))}}
-  }
-  message(if(fixed>0)"$fixed Einträge verknüpft." else "Keine fehlenden Dateien anhand der Dateinamen gefunden.")
+   message(if(fixed>0)"$fixed Einträge verknüpft." else "Keine fehlenden Dateien anhand der Dateinamen gefunden. Prüfe, ob du den Ordner mit den Originaldateien gewählt hast.")
+  }.onFailure{onError(ErrorMessages.importFailed("Verknüpfen: ${it.message}"))}
  }}
 
  fun installOhrkaCatalog(){scope.launch{
@@ -134,7 +140,7 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
     ImportCandidate(title=row.optString("name","OHRKA-Hörbuch"),expectedAudioNames=listOf(name),description=meta.optString("description",""),ageRecommendation=meta.optInt("age_recommendation",0).takeIf{it>0},genre=meta.optString("genre","Hörbuch"),runtimeMinutes=meta.optInt("runtime",0).takeIf{it>0},tags=listOf("OHRKA"),coverFileName=image,legacyTagId=row.optString("tagId").ifBlank{"ohrka-${UUID.randomUUID()}"},remoteAudioUrl=url,remoteCoverUrl=image?.let{base+it},remoteCueUrl=cue?.let{base+it})
    }
    message("OHRKA-Katalog geladen: ${_candidates.value.size} Einträge. MP3-Dateien folgen separat für Offlinebetrieb.")
-  }.onFailure{message("OHRKA nicht erreichbar: ${it.message}")}
+  }.onFailure{onError(ErrorMessages.importFailed("OHRKA: ${it.message}. Prüfe die Internetverbindung."))}
  }}
 
  fun loadOnlineExamples(){scope.launch{
@@ -149,7 +155,7 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
     count++
    }
    message("$count Beispiel-Hörspiele lokal installiert.")
-  }.onFailure{message("Online-Beispiele nicht geladen: ${it.message}")}
+  }.onFailure{onError(ErrorMessages.importFailed("Online-Beispiele: ${it.message}. Prüfe die Internetverbindung."))}
  }}
 
  private suspend fun walkTree(uri:Uri):List<PickedDocument> = withContext(Dispatchers.IO){

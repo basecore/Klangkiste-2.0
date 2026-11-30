@@ -52,6 +52,7 @@ fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
     val blackout by viewModel.blackout.collectAsState()
     val faceDown by viewModel.faceDown.collectAsState()
     val message by viewModel.message.collectAsState()
+    val errorReport by viewModel.errorReport.collectAsState()
     val currentId by viewModel.currentTrackId.collectAsState()
     val active = tracks.firstOrNull { it.track.id == currentId }
     val snack = remember { SnackbarHostState() }
@@ -132,6 +133,7 @@ fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp)) {
                                 TextButton(onClick = { pageName = ParentPage.SETTINGS.name }) { Text("Einstellungen") }
                                 TextButton(onClick = { pageName = ParentPage.STATS.name }) { Text("Statistik") }
+                                TextButton(onClick = { viewModel.openErrorReport() }) { Text("Fehler melden") }
                             }
                         } else TextButton(onClick = { pageName = ParentPage.ADMIN.name }, modifier = Modifier.padding(start = 8.dp)) {
                             Text("Zurück zum Elternbereich")
@@ -177,6 +179,9 @@ fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
                     if (showPin) "Der Elternzugang konnte nicht gespeichert werden." else null
                 } else error
             }
+        }
+        errorReport?.let { report ->
+            ErrorReportDialog(report, appVersion = "2.0.0", onDismiss = { viewModel.clearErrorReport() })
         }
     }
 }

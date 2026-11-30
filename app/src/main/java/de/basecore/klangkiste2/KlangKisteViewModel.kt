@@ -16,6 +16,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -54,6 +55,7 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  val settings:StateFlow<AppSettingsEntity> = db.settingsDao().observe().map{it?:AppSettingsEntity()}.stateIn(viewModelScope,SharingStarted.Eagerly,AppSettingsEntity())
  val events:StateFlow<List<PlaybackEventEntity>> = db.statsDao().observeAll().stateIn(viewModelScope,SharingStarted.Eagerly,emptyList())
  private val _message=MutableStateFlow("");val message=_message.asStateFlow()
+ private val _errorReport=MutableStateFlow<ErrorReport?>(null);val errorReport=_errorReport.asStateFlow()
  private val _isChildMode=MutableStateFlow(false);val isChildMode=_isChildMode.asStateFlow()
  private val _childLibraryOpen=MutableStateFlow(false);val childLibraryOpen=_childLibraryOpen.asStateFlow()
  private val _isPlaying=MutableStateFlow(false);val isPlaying=_isPlaying.asStateFlow()
@@ -82,7 +84,7 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  private var pairingTrackId:String?=null
  private var tts:TextToSpeech?=null
  private var ttsStatus="Keine deutsche Stimme verfügbar."
- private val importer by lazy { ImportCoordinator(app,db,viewModelScope){ _message.value=it } }
+ private val importer by lazy { ImportCoordinator(app,db,viewModelScope,{ _message.value=it },{ reportError(it) }) }
  val candidates get()=importer.candidates
 
  private val voicePrompts by lazy { CustomVoicePromptManager(app) }
@@ -115,6 +117,10 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
     if(_sleepStoriesRemaining.value==0)startSleepView()
    }
   }
+  override fun onPlayerError(error:PlaybackException){
+   ErrorLog.add("playback error: ${error.message}")
+   reportError(ErrorMessages.playbackFailed(error.message?:"Unbekannter Wiedergabefehler"))
+  }
  }
  init{
   viewModelScope.launch{val s=db.settingsDao().get();if(s==null)db.settingsDao().upsert(AppSettingsEntity())else _isChildMode.value=s.startMode=="kids"}
@@ -140,10 +146,13 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  }
  private fun connectController(){
   val future=MediaController.Builder(app,SessionToken(app,ComponentName(app,PlaybackService::class.java))).buildAsync()
-  future.addListener(Runnable{runCatching{future.get()}.onSuccess{c->controller=c;c.addListener(listener);_currentTrackId.value=c.currentMediaItem?.mediaId;_isPlaying.value=c.isPlaying}.onFailure{_message.value="Media3-Player wird verbunden."}},Executor{it.run()})
+  future.addListener(Runnable{runCatching{future.get()}.onSuccess{c->controller=c;c.addListener(listener);_currentTrackId.value=c.currentMediaItem?.mediaId;_isPlaying.value=c.isPlaying}.onFailure{ErrorLog.add("controller connect failed: ${it.message}");reportError(ErrorMessages.playbackFailed("Media3-Verbindung fehlgeschlagen: ${it.message}"))}},Executor{it.run()})
  }
  fun showMessage(text:String){_message.value=text}
  fun clearMessage(){_message.value=""}
+ fun reportError(report:ErrorReport){ErrorLog.add("error: ${report.technicalDetail}");_errorReport.value=report;_message.value=report.userMessage}
+ fun clearErrorReport(){_errorReport.value=null}
+ fun openErrorReport(){if(_errorReport.value==null)_errorReport.value=ErrorMessages.manual()}
  fun setChildMode(enabled:Boolean){_isChildMode.value=enabled;_childLibraryOpen.value=false;if(!enabled)_faceDown.value=false}
  fun setStartInKids(enabled:Boolean){updateSettings{it.copy(startMode=if(enabled)"kids" else "parent")}}
  fun openChildLibrary(open:Boolean){_childLibraryOpen.value=open}
@@ -152,7 +161,7 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  fun playTrack(item:TrackWithAudio){
   viewModelScope.launch{
    if(_sleeping.value)return@launch
-   val parts=item.audioParts.sortedBy{it.position};if(parts.isEmpty()){_message.value="Audio fehlt. Wähle im Elternbereich ‚Dateien verknüpfen‘.";return@launch}
+   val parts=item.audioParts.sortedBy{it.position};if(parts.isEmpty()){ErrorLog.add("missing audio for ${item.track.id}");reportError(ErrorMessages.missingAudio());return@launch}
    val c=controller?:run{_message.value="Player wird verbunden. Bitte kurz warten.";return@launch}
    val meta=MediaMetadata.Builder().setTitle(item.track.title).setArtist("KlangKiste").build()
    val queue=parts.map{MediaItem.Builder().setMediaId(item.track.id).setUri(Uri.parse(it.uriString)).setMediaMetadata(meta).build()}
@@ -170,13 +179,14 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  fun adjustVolume(delta:Float){_volume.value=(_volume.value+delta).coerceIn(0f,1f);val gain=playbackGain();runCatching{controller?.volume=gain};runCatching{sleepPlayer?.setVolume(gain,gain)};logAsync("volume",_currentTrackId.value,"${(_volume.value*100).toInt()}%")}
  fun playTestTone(){runCatching{MediaPlayer.create(app,R.raw.limit)?.apply{val v=settings.value.maxVolume;setVolume(v*v,v*v);setOnCompletionListener{it.release()};start()}?:run{_message.value="Testton nicht verfügbar."}}.onFailure{_message.value="Testtonfehler: ${it.message}"}}
  fun setSleepStoryLimit(count:Int){
-  if(count !in 1..99)return
+  if(count !in 1..99){reportError(ErrorMessages.invalidInput("Hörspiele pro Schlafphase","Bitte eine Zahl zwischen 1 und 99 eingeben."));return}
   _sleepStoryLimit.value=count
   _sleepStoriesRemaining.value=count
   sleepPrefs.edit().putInt("story_limit",count).apply()
   cancelRunningSleepTimer()
  }
  fun setSleepTimer(minutes:Double){
+  if(minutes.isNaN()||minutes<0.0){reportError(ErrorMessages.invalidInput("Schlaf-Timer","Bitte eine gültige Anzahl Minuten eingeben."));return}
   _sleepStoryLimit.value=0
   _sleepStoriesRemaining.value=0
   sleepPrefs.edit().remove("story_limit").apply()
