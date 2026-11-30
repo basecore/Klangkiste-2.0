@@ -7,12 +7,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -40,6 +42,18 @@ private val buttonKeys = listOf("play", "pause", "volumeUp", "volumeDown", "prev
 private val labels = listOf("Wiedergabe", "Pause", "Lauter", "Leiser", "Zum Anfang", "30 s zurück", "30 s vor", "Weiter")
 private val symbols = listOf("▶", "Ⅱ", "+", "−", "|◀", "−30", "+30", "▶|")
 private val rgb = Regex("#[0-9a-fA-F]{6}")
+private val palette = listOf(
+    "#FFFFFF", "#F8FAFC", "#E2E8F0", "#94A3B8", "#475569", "#1E293B", "#000000",
+    "#FEE2E2", "#FCA5A5", "#EF4444", "#B91C1C", "#7F1D1D",
+    "#FFEDD5", "#FDBA74", "#F97316", "#C2410C", "#7C2D12",
+    "#FEF3C7", "#FCD34D", "#F59E0B", "#B45309", "#78350F",
+    "#DCFCE7", "#86EFAC", "#22C55E", "#15803D", "#14532D",
+    "#D1FAE5", "#6EE7B7", "#10B981", "#047857", "#064E3B",
+    "#CFFAFE", "#67E8F9", "#06B6D4", "#0E7490", "#164E63",
+    "#DBEAFE", "#93C5FD", "#3B82F6", "#1D4ED8", "#1E3A8A",
+    "#EDE9FE", "#C4B5FD", "#8B5CF6", "#6D28D9", "#4C1D95",
+    "#FCE7F3", "#F9A8D4", "#EC4899", "#BE185D", "#831843"
+)
 
 private fun InputStream.readLimited(limit: Int): ByteArray {
     val out = ByteArrayOutputStream()
@@ -75,7 +89,7 @@ internal fun readThemeDocument(input: InputStream): KidTheme {
             val key = reader.nextName()
             require(seen.add(key)) { "Doppeltes Feld: $key" }
             when (key) {
-                "format", "name", "background", "backgroundImageBase64" -> reader.readString()
+                "format", "name", "background", "sleepBackground", "backgroundImageBase64", "sleepBackgroundImageBase64" -> reader.readString()
                 "version" -> {
                     require(reader.peek() == JsonToken.NUMBER && reader.nextString() == "1") { "Nicht unterstützte Theme-Version." }
                 }
@@ -98,6 +112,7 @@ internal fun readThemeDocument(input: InputStream): KidTheme {
     }
     val theme = ThemeCodec.parse(json).getOrThrow()
     theme.backgroundImageBase64?.let { decodeThemeBitmap(Base64.getDecoder().decode(it)).recycle() }
+    theme.sleepBackgroundImageBase64?.let { decodeThemeBitmap(Base64.getDecoder().decode(it)).recycle() }
     return theme
 }
 
@@ -112,10 +127,17 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val colors = listOf(draft.play, draft.pause, draft.volumeUp, draft.volumeDown, draft.previous, draft.rewind, draft.forward, draft.next)
-    val valid = draft.name.isNotBlank() && rgb.matches(draft.background) && colors.all(rgb::matches)
-    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, draft.backgroundImageBase64) {
+    val valid = draft.name.isNotBlank() && rgb.matches(draft.background) && rgb.matches(draft.sleepBackground) && colors.all(rgb::matches)
+    val backgroundBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, draft.backgroundImageBase64) {
         value = null
         val image = draft.backgroundImageBase64 ?: return@produceState
+        value = withContext(Dispatchers.IO) {
+            runCatching { decodeThemeBitmap(Base64.getDecoder().decode(image)).asImageBitmap() }.getOrNull()
+        }
+    }
+    val sleepBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, draft.sleepBackgroundImageBase64) {
+        value = null
+        val image = draft.sleepBackgroundImageBase64 ?: return@produceState
         value = withContext(Dispatchers.IO) {
             runCatching { decodeThemeBitmap(Base64.getDecoder().decode(image)).asImageBitmap() }.getOrNull()
         }
@@ -136,7 +158,7 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
             message = "Import geprüft. Mit „Anwenden“ wird das Design aktiviert."
         }
     }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val backgroundImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) work {
             val image = withContext(Dispatchers.IO) {
                 val bytes = checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readLimited(MaxImageBytes) }
@@ -144,6 +166,16 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
                 Base64.getEncoder().encodeToString(bytes)
             }
             draft = draft.copy(backgroundImageBase64 = image)
+        }
+    }
+    val sleepImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) work {
+            val image = withContext(Dispatchers.IO) {
+                val bytes = checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readLimited(MaxImageBytes) }
+                decodeThemeBitmap(bytes).recycle()
+                Base64.getEncoder().encodeToString(bytes)
+            }
+            draft = draft.copy(sleepBackgroundImageBase64 = image)
         }
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -163,9 +195,9 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
                     OutlinedButton(enabled = !busy, onClick = { draft = ThemeCodec.parse(ThemeCodec.PRINCESS_JSON).getOrThrow(); message = null }) { Text("Prinzessin") }
                     OutlinedButton(enabled = !busy, onClick = { draft = ThemeCodec.parse(ThemeCodec.OCEAN_JSON).getOrThrow(); message = null }) { Text("Ozean") }
                 }
-                Text("Vorschau", style = MaterialTheme.typography.titleMedium)
-                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(previewColor(draft.background))) {
-                    bitmap?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
+                Text("Vorschau Kinderplayer", style = MaterialTheme.typography.titleMedium)
+                Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(12.dp)).background(previewColor(draft.background))) {
+                    backgroundBitmap?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
                     FlowRow(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         colors.forEachIndexed { index, value ->
                             val color = previewColor(value)
@@ -173,10 +205,24 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
                         }
                     }
                 }
+                Text("Vorschau Schlaf", style = MaterialTheme.typography.titleMedium)
+                Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(12.dp)).background(previewColor(draft.sleepBackground))) {
+                    sleepBitmap?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
+                    Text("Schlafenszeit …", Modifier.align(Alignment.Center), color = themeIconColor(previewColor(draft.sleepBackground)))
+                }
                 OutlinedTextField(draft.name, { draft = draft.copy(name = it.take(40)) }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true, label = { Text("Designname") })
-                ThemeHexField("Hintergrund", draft.background, busy) { draft = draft.copy(background = it) }
+                ThemeColorField("Hintergrund", draft.background, busy) { draft = draft.copy(background = it) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = !busy, onClick = { backgroundImagePicker.launch(arrayOf("image/png", "image/jpeg")) }) { Text("Kinderplayer-Bild wählen") }
+                    if (draft.backgroundImageBase64 != null) TextButton(enabled = !busy, onClick = { draft = draft.copy(backgroundImageBase64 = null) }) { Text("Bild entfernen") }
+                }
+                ThemeColorField("Schlaf-Hintergrund", draft.sleepBackground, busy) { draft = draft.copy(sleepBackground = it) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = !busy, onClick = { sleepImagePicker.launch(arrayOf("image/png", "image/jpeg")) }) { Text("Schlaf-Bild wählen") }
+                    if (draft.sleepBackgroundImageBase64 != null) TextButton(enabled = !busy, onClick = { draft = draft.copy(sleepBackgroundImageBase64 = null) }) { Text("Bild entfernen") }
+                }
                 colors.forEachIndexed { index, value ->
-                    ThemeHexField(labels[index], value, busy) { hex ->
+                    ThemeColorField(labels[index], value, busy) { hex ->
                         draft = when (index) {
                             0 -> draft.copy(play = hex)
                             1 -> draft.copy(pause = hex)
@@ -189,10 +235,8 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
                         }
                     }
                 }
-                Text("Farben als #RRGGBB. Optional: PNG oder JPEG, bis 288 KiB und 1600 × 1600 Pixel.")
+                Text("Bilder: PNG oder JPEG, bis 288 KiB und 1600 × 1600 Pixel.")
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(enabled = !busy, onClick = { imagePicker.launch(arrayOf("image/png", "image/jpeg")) }) { Text("Bild wählen") }
-                    if (draft.backgroundImageBase64 != null) TextButton(enabled = !busy, onClick = { draft = draft.copy(backgroundImageBase64 = null) }) { Text("Bild entfernen") }
                     OutlinedButton(enabled = !busy, onClick = { open.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text("Importieren") }
                     OutlinedButton(enabled = valid && !busy, onClick = { save.launch("klangkiste-theme.json") }) { Text("Entwurf exportieren") }
                 }
@@ -211,7 +255,20 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
 private fun previewColor(value: String): Color = if (rgb.matches(value)) themeColor(value) else Color.LightGray
 
 @Composable
-private fun ThemeHexField(label: String, value: String, busy: Boolean, onChange: (String) -> Unit) {
-    OutlinedTextField(value, { onChange(it.take(7)) }, Modifier.fillMaxWidth(), enabled = !busy,
-        singleLine = true, isError = !rgb.matches(value), label = { Text(label) })
+private fun ThemeColorField(label: String, value: String, busy: Boolean, onChange: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column {
+        OutlinedButton(enabled = !busy, onClick = { open = true }, Modifier.fillMaxWidth()) {
+            Box(Modifier.size(20.dp).background(previewColor(value), RoundedCornerShape(4.dp)))
+            Spacer(Modifier.width(8.dp))
+            Text(label)
+        }
+        if (open) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                palette.forEach { color ->
+                    Box(Modifier.size(32.dp).background(themeColor(color), RoundedCornerShape(6.dp)).clickable { onChange(color); open = false })
+                }
+            }
+        }
+    }
 }
