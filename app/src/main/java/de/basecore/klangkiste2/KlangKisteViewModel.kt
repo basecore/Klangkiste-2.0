@@ -16,6 +16,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -54,6 +55,8 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  val settings:StateFlow<AppSettingsEntity> = db.settingsDao().observe().map{it?:AppSettingsEntity()}.stateIn(viewModelScope,SharingStarted.Eagerly,AppSettingsEntity())
  val events:StateFlow<List<PlaybackEventEntity>> = db.statsDao().observeAll().stateIn(viewModelScope,SharingStarted.Eagerly,emptyList())
  private val _message=MutableStateFlow("");val message=_message.asStateFlow()
+ private val _errorReport=MutableStateFlow<ErrorReport?>(null);val errorReport=_errorReport.asStateFlow()
+ private val _pendingCrashReport=MutableStateFlow<ErrorReport?>(null);val pendingCrashReport=_pendingCrashReport.asStateFlow()
  private val _isChildMode=MutableStateFlow(false);val isChildMode=_isChildMode.asStateFlow()
  private val _childLibraryOpen=MutableStateFlow(false);val childLibraryOpen=_childLibraryOpen.asStateFlow()
  private val _isPlaying=MutableStateFlow(false);val isPlaying=_isPlaying.asStateFlow()
@@ -82,7 +85,8 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  private var pairingTrackId:String?=null
  private var tts:TextToSpeech?=null
  private var ttsStatus="Keine deutsche Stimme verfügbar."
- private val importer by lazy { ImportCoordinator(app,db,viewModelScope){ _message.value=it } }
+ private var lastAction="App gestartet"
+ private val importer by lazy { ImportCoordinator(app,db,viewModelScope,{ _message.value=it },{ reportError(it) }) }
  val candidates get()=importer.candidates
 
  private val voicePrompts by lazy { CustomVoicePromptManager(app) }
@@ -115,11 +119,17 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
     if(_sleepStoriesRemaining.value==0)startSleepView()
    }
   }
+  override fun onPlayerError(error:PlaybackException){
+   ErrorLog.add("playback error: ${error.message}")
+   reportError(ErrorMessages.playbackFailed(error.message?:"Unbekannter Wiedergabefehler"))
+  }
  }
  init{
   viewModelScope.launch{val s=db.settingsDao().get();if(s==null)db.settingsDao().upsert(AppSettingsEntity())else _isChildMode.value=s.startMode=="kids"}
   viewModelScope.launch{db.nfcTagDao().observeCounts().collect{counts->_nfcCounts.value=counts.associate{it.trackId to it.count}}}
   viewModelScope.launch{tracks.collect{refreshStorageOverview()}}
+  installCrashHandler()
+  checkPendingCrashReport()
   connectController()
   refreshVoicePrompts()
   tts = TextToSpeech(app) { status ->
@@ -140,10 +150,17 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  }
  private fun connectController(){
   val future=MediaController.Builder(app,SessionToken(app,ComponentName(app,PlaybackService::class.java))).buildAsync()
-  future.addListener(Runnable{runCatching{future.get()}.onSuccess{c->controller=c;c.addListener(listener);_currentTrackId.value=c.currentMediaItem?.mediaId;_isPlaying.value=c.isPlaying}.onFailure{_message.value="Media3-Player wird verbunden."}},Executor{it.run()})
+  future.addListener(Runnable{runCatching{future.get()}.onSuccess{c->controller=c;c.addListener(listener);_currentTrackId.value=c.currentMediaItem?.mediaId;_isPlaying.value=c.isPlaying}.onFailure{ErrorLog.add("controller connect failed: ${it.message}");reportError(ErrorMessages.playbackFailed("Media3-Verbindung fehlgeschlagen: ${it.message}"))}},Executor{it.run()})
  }
  fun showMessage(text:String){_message.value=text}
  fun clearMessage(){_message.value=""}
+ fun reportError(report:ErrorReport){val enriched=report.copy(lastAction=lastAction,screen=if(_isChildMode.value)"Kindermodus" else "Elternbereich",freeStorageBytes=usableSpace(app.filesDir.absolutePath),trackCount=tracks.value.size);ErrorLog.add("error: ${enriched.technicalDetail}");_errorReport.value=enriched;_message.value=enriched.userMessage;if(_isChildMode.value)playErrorNotice()}
+ fun clearErrorReport(){_errorReport.value=null}
+ fun openErrorReport(){if(_errorReport.value==null)_errorReport.value=ErrorMessages.manual()}
+ fun clearPendingCrashReport(){_pendingCrashReport.value=null}
+ fun checkPendingCrashReport(){val saved=CrashReportStore.load(app.filesDir);if(saved!=null){_pendingCrashReport.value=saved;CrashReportStore.clear(app.filesDir)}}
+ private fun setLastAction(action:String){lastAction=action;ErrorLog.add(action)}
+ private fun installCrashHandler(){val defaultHandler=Thread.getDefaultUncaughtExceptionHandler();Thread.setDefaultUncaughtExceptionHandler{thread,throwable->ErrorLog.add("crash: ${throwable.message}");runCatching{CrashReportStore.save(app.filesDir,ErrorMessages.crash(throwable.stackTraceToString().take(4000),ErrorLog.snapshot()).copy(lastAction=lastAction,screen=if(_isChildMode.value)"Kindermodus" else "Elternbereich",freeStorageBytes=usableSpace(app.filesDir.absolutePath),trackCount=tracks.value.size))};defaultHandler?.uncaughtException(thread,throwable)}}
  fun setChildMode(enabled:Boolean){_isChildMode.value=enabled;_childLibraryOpen.value=false;if(!enabled)_faceDown.value=false}
  fun setStartInKids(enabled:Boolean){updateSettings{it.copy(startMode=if(enabled)"kids" else "parent")}}
  fun openChildLibrary(open:Boolean){_childLibraryOpen.value=open}
@@ -152,7 +169,8 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  fun playTrack(item:TrackWithAudio){
   viewModelScope.launch{
    if(_sleeping.value)return@launch
-   val parts=item.audioParts.sortedBy{it.position};if(parts.isEmpty()){_message.value="Audio fehlt. Wähle im Elternbereich ‚Dateien verknüpfen‘.";return@launch}
+   setLastAction("Wiedergabe gestartet")
+   val parts=item.audioParts.sortedBy{it.position};if(parts.isEmpty()){ErrorLog.add("missing audio for ${item.track.id}");reportError(ErrorMessages.missingAudio());return@launch}
    val c=controller?:run{_message.value="Player wird verbunden. Bitte kurz warten.";return@launch}
    val meta=MediaMetadata.Builder().setTitle(item.track.title).setArtist("KlangKiste").build()
    val queue=parts.map{MediaItem.Builder().setMediaId(item.track.id).setUri(Uri.parse(it.uriString)).setMediaMetadata(meta).build()}
@@ -170,13 +188,14 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  fun adjustVolume(delta:Float){_volume.value=(_volume.value+delta).coerceIn(0f,1f);val gain=playbackGain();runCatching{controller?.volume=gain};runCatching{sleepPlayer?.setVolume(gain,gain)};logAsync("volume",_currentTrackId.value,"${(_volume.value*100).toInt()}%")}
  fun playTestTone(){runCatching{MediaPlayer.create(app,R.raw.limit)?.apply{val v=settings.value.maxVolume;setVolume(v*v,v*v);setOnCompletionListener{it.release()};start()}?:run{_message.value="Testton nicht verfügbar."}}.onFailure{_message.value="Testtonfehler: ${it.message}"}}
  fun setSleepStoryLimit(count:Int){
-  if(count !in 1..99)return
+  if(count !in 1..99){reportError(ErrorMessages.invalidInput("Hörspiele pro Schlafphase","Bitte eine Zahl zwischen 1 und 99 eingeben."));return}
   _sleepStoryLimit.value=count
   _sleepStoriesRemaining.value=count
   sleepPrefs.edit().putInt("story_limit",count).apply()
   cancelRunningSleepTimer()
  }
  fun setSleepTimer(minutes:Double){
+  if(minutes.isNaN()||minutes<0.0){reportError(ErrorMessages.invalidInput("Schlaf-Timer","Bitte eine gültige Anzahl Minuten eingeben."));return}
   _sleepStoryLimit.value=0
   _sleepStoriesRemaining.value=0
   sleepPrefs.edit().remove("story_limit").apply()
@@ -341,6 +360,37 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
   }
  }
 
+ fun playErrorNotice(){
+  releaseVoicePlayer()
+  when(val source=voicePrompts.source(CustomVoicePrompt.ERROR)){
+   is VoicePromptSource.Saved -> {
+    val player=runCatching{MediaPlayer.create(app,Uri.fromFile(source.file))}.getOrNull()
+    if(player!=null){
+     startVoicePlayer(player)
+    }else{
+     speakErrorFallback()
+    }
+   }
+   is VoicePromptSource.Bundled -> {
+    val player=runCatching{MediaPlayer.create(app,source.resourceId)}.getOrNull()
+    if(player!=null){
+     startVoicePlayer(player)
+    }else{
+     speakErrorFallback()
+    }
+   }
+   VoicePromptSource.Unavailable -> speakErrorFallback()
+  }
+ }
+
+ private fun speakErrorFallback(){
+  if(_ttsAvailable.value){
+   tts?.speak(CustomVoicePrompt.ERROR.defaultText,TextToSpeech.QUEUE_FLUSH,null,"klangkiste-error")
+  }else{
+   _message.value=CustomVoicePrompt.ERROR.defaultText
+  }
+ }
+
  private fun fallbackToBundledVoicePrompt(prompt:CustomVoicePrompt){
   if(prompt!=CustomVoicePrompt.GOODNIGHT){
    _message.value="Keine Ansage verfügbar."
@@ -432,15 +482,15 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
   return false
  }
 
- fun scanFolder(uri:Uri,smart:Boolean)=importer.scanFolder(uri,smart)
- fun scanSelectedFiles(uris:List<Uri>)=importer.scanSelectedFiles(uris)
+ fun scanFolder(uri:Uri,smart:Boolean){setLastAction("Import-Scan gestartet");importer.scanFolder(uri,smart)}
+ fun scanSelectedFiles(uris:List<Uri>){setLastAction("Import-Scan gestartet");importer.scanSelectedFiles(uris)}
  val importCandidates get()=importer.candidates
  fun clearCandidates()=importer.clearCandidates()
  fun toggleCandidate(id:String)=importer.toggleCandidate(id)
- fun importCandidates(items:List<ImportCandidate>,copy:Boolean)=importer.importCandidates(items,copy)
- fun importBackup(uri:Uri)=importer.importBackup(uri){settings.value}
+ fun importCandidates(items:List<ImportCandidate>,copy:Boolean){setLastAction("Import gestartet");importer.importCandidates(items,copy)}
+ fun importBackup(uri:Uri){setLastAction("Backup-Import gestartet");importer.importBackup(uri){settings.value}}
  fun exportBackup(uri:Uri)=importer.exportBackup(uri,tracks.value,events.value,settings.value)
- fun relinkFolder(uri:Uri,copy:Boolean)=importer.relinkFolder(uri,copy)
+ fun relinkFolder(uri:Uri,copy:Boolean){setLastAction("Dateien verknüpfen gestartet");importer.relinkFolder(uri,copy)}
  fun installOhrkaCatalog()=importer.installOhrkaCatalog()
  fun loadOnlineExamples()=importer.loadOnlineExamples()
 

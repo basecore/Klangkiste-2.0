@@ -28,14 +28,21 @@ enum class CustomVoicePrompt(
         "Ruhezeit",
         "ruhezeit.m4a",
         "Jetzt ist Ruhezeit.",
-        false
+        true
     ),
     LISTENING_TIME_USED_UP(
         "listening_time_used_up",
         "Hörzeit aufgebraucht",
         "hoerzeit_aufgebraucht.m4a",
         "Deine Hörzeit für heute ist aufgebraucht.",
-        false
+        true
+    ),
+    ERROR(
+        "error",
+        "Fehler",
+        "fehler.m4a",
+        "Oh, ein Fehler ist passiert. Bitte hole einen Erwachsenen.",
+        true
     );
 
     companion object {
@@ -85,6 +92,9 @@ class CustomVoicePromptManager(private val context: Context) {
         }
         return when (prompt) {
             CustomVoicePrompt.GOODNIGHT -> VoicePromptSource.Bundled(R.raw.gutenacht)
+            CustomVoicePrompt.QUIET_TIME -> VoicePromptSource.Bundled(R.raw.ruhezeit)
+            CustomVoicePrompt.LISTENING_TIME_USED_UP -> VoicePromptSource.Bundled(R.raw.hoerzeit_aufgebraucht)
+            CustomVoicePrompt.ERROR -> VoicePromptSource.Bundled(R.raw.erwachsenen)
             else -> VoicePromptSource.Unavailable
         }
     }
