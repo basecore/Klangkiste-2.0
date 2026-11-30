@@ -116,6 +116,11 @@ internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity
                 Note(timerStatus)
             }
         }
+        item(key = "voice_prompts") {
+            DashboardPanel("Sprachansagen", Amber) {
+                VoicePromptsSection(vm)
+            }
+        }
         item(key = "listening_rules") { DashboardPanel("Hörregeln") { ListeningRules() } }
         item {
             DashboardPanel("Energie & Display") {
