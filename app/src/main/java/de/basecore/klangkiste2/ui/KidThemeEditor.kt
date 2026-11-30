@@ -1,5 +1,6 @@
 package de.basecore.klangkiste2.ui
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.JsonReader
 import android.util.JsonToken
@@ -38,6 +39,7 @@ import kotlinx.coroutines.withContext
 
 private const val MaxThemeBytes = 512 * 1024
 private const val MaxImageBytes = 288 * 1024
+private const val MaxSourceImageBytes = 10 * 1024 * 1024
 private val buttonKeys = listOf("play", "pause", "volumeUp", "volumeDown", "previous", "rewind", "forward", "next")
 private val labels = listOf("Wiedergabe", "Pause", "Lauter", "Leiser", "Zum Anfang", "30 s zurück", "30 s vor", "Weiter")
 private val symbols = listOf("▶", "Ⅱ", "+", "−", "|◀", "−30", "+30", "▶|")
@@ -73,6 +75,42 @@ internal fun decodeThemeBitmap(bytes: ByteArray): android.graphics.Bitmap {
     require(bounds.outMimeType in setOf("image/png", "image/jpeg")) { "Nur PNG- und JPEG-Bilder werden unterstützt." }
     require(bounds.outWidth in 1..1600 && bounds.outHeight in 1..1600) { "Das Bild darf höchstens 1600 × 1600 Pixel groß sein." }
     return requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size)) { "Das Bild kann nicht gelesen werden." }
+}
+
+private fun prepareImage(bytes: ByteArray): String {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    require(bounds.outMimeType in setOf("image/png", "image/jpeg")) { "Nur PNG- und JPEG-Bilder werden unterstützt." }
+    require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Das Bild kann nicht gelesen werden." }
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= 1 && bounds.outHeight / (sample * 2) >= 1 &&
+        (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600)
+    ) sample *= 2
+    val decoded = BitmapFactory.decodeByteArray(
+        bytes,
+        0,
+        bytes.size,
+        BitmapFactory.Options().apply { inSampleSize = sample }
+    ) ?: error("Das Bild kann nicht gelesen werden.")
+    val scaled = if (decoded.width > 1600 || decoded.height > 1600) {
+        val scale = minOf(1600f / decoded.width, 1600f / decoded.height)
+        Bitmap.createScaledBitmap(
+            decoded,
+            (decoded.width * scale).toInt().coerceAtLeast(1),
+            (decoded.height * scale).toInt().coerceAtLeast(1),
+            true
+        )
+    } else decoded
+    var quality = 90
+    var encoded: ByteArray
+    do {
+        val stream = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, quality, stream)
+        encoded = stream.toByteArray()
+        quality -= 10
+    } while (encoded.size > MaxImageBytes && quality >= 40)
+    if (encoded.size > MaxImageBytes) error("Das Bild konnte nicht auf 288 KiB verkleinert werden.")
+    return Base64.getEncoder().encodeToString(encoded)
 }
 
 private fun JsonReader.readString(): String {
@@ -127,7 +165,11 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val colors = listOf(draft.play, draft.pause, draft.volumeUp, draft.volumeDown, draft.previous, draft.rewind, draft.forward, draft.next)
-    val valid = draft.name.isNotBlank() && rgb.matches(draft.background) && rgb.matches(draft.sleepBackground) && colors.all(rgb::matches)
+    val valid = draft.name.isNotBlank() && colors.all(rgb::matches) &&
+        (draft.backgroundMode != "color" || rgb.matches(draft.background)) &&
+        (draft.sleepBackgroundMode != "color" || rgb.matches(draft.sleepBackground)) &&
+        (draft.backgroundMode != "image" || draft.backgroundImageBase64 != null) &&
+        (draft.sleepBackgroundMode != "image" || draft.sleepBackgroundImageBase64 != null)
     val backgroundBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, draft.backgroundImageBase64) {
         value = null
         val image = draft.backgroundImageBase64 ?: return@produceState
@@ -161,21 +203,21 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
     val backgroundImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) work {
             val image = withContext(Dispatchers.IO) {
-                val bytes = checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readLimited(MaxImageBytes) }
+                val bytes = checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readLimited(MaxSourceImageBytes) }
                 decodeThemeBitmap(bytes).recycle()
                 Base64.getEncoder().encodeToString(bytes)
             }
-            draft = draft.copy(backgroundImageBase64 = image)
+            draft = draft.copy(backgroundImageBase64 = image, backgroundMode = "image")
         }
     }
     val sleepImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) work {
             val image = withContext(Dispatchers.IO) {
-                val bytes = checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readLimited(MaxImageBytes) }
+                val bytes = checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readLimited(MaxSourceImageBytes) }
                 decodeThemeBitmap(bytes).recycle()
                 Base64.getEncoder().encodeToString(bytes)
             }
-            draft = draft.copy(sleepBackgroundImageBase64 = image)
+            draft = draft.copy(sleepBackgroundImageBase64 = image, sleepBackgroundMode = "image")
         }
     }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
@@ -196,7 +238,7 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
                     OutlinedButton(enabled = !busy, onClick = { draft = ThemeCodec.parse(ThemeCodec.OCEAN_JSON).getOrThrow(); message = null }) { Text("Ozean") }
                 }
                 Text("Vorschau Kinderplayer", style = MaterialTheme.typography.titleMedium)
-                Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(12.dp)).background(previewColor(draft.background))) {
+                Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(12.dp)).background(previewBackground(draft.backgroundMode, draft.background))) {
                     backgroundBitmap?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
                     FlowRow(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         colors.forEachIndexed { index, value ->
@@ -206,7 +248,7 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
                     }
                 }
                 Text("Vorschau Schlaf", style = MaterialTheme.typography.titleMedium)
-                Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(12.dp)).background(previewColor(draft.sleepBackground))) {
+                Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(12.dp)).background(previewBackground(draft.sleepBackgroundMode, draft.sleepBackground))) {
                     sleepBitmap?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
                     Text("Schlafenszeit …", Modifier.align(Alignment.Center), color = themeIconColor(previewColor(draft.sleepBackground)))
                 }
@@ -214,12 +256,12 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
                 ThemeColorField("Hintergrund", draft.background, busy) { draft = draft.copy(background = it) }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(enabled = !busy, onClick = { backgroundImagePicker.launch(arrayOf("image/png", "image/jpeg")) }) { Text("Kinderplayer-Bild wählen") }
-                    if (draft.backgroundImageBase64 != null) TextButton(enabled = !busy, onClick = { draft = draft.copy(backgroundImageBase64 = null) }) { Text("Bild entfernen") }
+                    if (draft.backgroundImageBase64 != null) TextButton(enabled = !busy, onClick = { draft = draft.copy(backgroundImageBase64 = null, backgroundMode = "color") }) { Text("Bild entfernen") }
                 }
                 ThemeColorField("Schlaf-Hintergrund", draft.sleepBackground, busy) { draft = draft.copy(sleepBackground = it) }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(enabled = !busy, onClick = { sleepImagePicker.launch(arrayOf("image/png", "image/jpeg")) }) { Text("Schlaf-Bild wählen") }
-                    if (draft.sleepBackgroundImageBase64 != null) TextButton(enabled = !busy, onClick = { draft = draft.copy(sleepBackgroundImageBase64 = null) }) { Text("Bild entfernen") }
+                    if (draft.sleepBackgroundImageBase64 != null) TextButton(enabled = !busy, onClick = { draft = draft.copy(sleepBackgroundImageBase64 = null, sleepBackgroundMode = "color") }) { Text("Bild entfernen") }
                 }
                 colors.forEachIndexed { index, value ->
                     ThemeColorField(labels[index], value, busy) { hex ->
@@ -251,6 +293,8 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
         }
     }
 }
+
+private fun previewBackground(mode: String, hex: String): Color = if (mode == "color") previewColor(hex) else Color.LightGray
 
 private fun previewColor(value: String): Color = if (rgb.matches(value)) themeColor(value) else Color.LightGray
 

@@ -17,7 +17,9 @@ data class KidTheme(
     val previous: String,
     val rewind: String,
     val forward: String,
-    val next: String
+    val next: String,
+    val backgroundMode: String = "color",
+    val sleepBackgroundMode: String = "color"
 )
 
 object ThemeCodec {
@@ -76,6 +78,8 @@ object ThemeCodec {
         require(name.isNotEmpty() && name.length <= 40) { "Der Theme-Name fehlt oder ist zu lang." }
         val background = validColor(root.optString("background"), "Hintergrund")
         val sleepBackground = validColor(root.optString("sleepBackground"), "Schlaf-Hintergrund")
+        val backgroundMode = validMode(root.optString("backgroundMode", "color"), "Hintergrund")
+        val sleepBackgroundMode = validMode(root.optString("sleepBackgroundMode", "color"), "Schlaf-Hintergrund")
         val buttons = root.optJSONObject("buttons") ?: error("Tastenfarben fehlen.")
         val image = root.optString("backgroundImageBase64").takeIf { it.isNotBlank() }
         image?.let {
@@ -93,6 +97,8 @@ object ThemeCodec {
             backgroundImageBase64 = image,
             sleepBackground = sleepBackground,
             sleepBackgroundImageBase64 = sleepImage,
+            backgroundMode = backgroundMode,
+            sleepBackgroundMode = sleepBackgroundMode,
             play = validColor(buttons.optString("play"), "Wiedergabe"),
             pause = validColor(buttons.optString("pause"), "Pause"),
             volumeUp = validColor(buttons.optString("volumeUp"), "Lauter"),
@@ -120,6 +126,8 @@ object ThemeCodec {
             .put("name", theme.name)
             .put("background", theme.background)
             .put("sleepBackground", theme.sleepBackground)
+            .put("backgroundMode", theme.backgroundMode)
+            .put("sleepBackgroundMode", theme.sleepBackgroundMode)
         theme.backgroundImageBase64?.takeIf { it.isNotBlank() }?.let { root.put("backgroundImageBase64", it) }
         theme.sleepBackgroundImageBase64?.takeIf { it.isNotBlank() }?.let { root.put("sleepBackgroundImageBase64", it) }
         root.put("buttons", buttons)
@@ -129,7 +137,13 @@ object ThemeCodec {
     fun foregroundFor(hex: String): String {
         val rgb = parseRgb(hex)
         val luminance = 0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2])
-        return if (luminance > 0.35) "#111111" else "#FFFFFF"
+        return if (luminance > 0.34) "#111111" else "#FFFFFF"
+    }
+
+    private fun validMode(value: String, label: String): String {
+        val mode = value.ifBlank { "color" }
+        require(mode in setOf("original", "color", "image")) { "Ungültiger $label-Modus." }
+        return mode
     }
 
     private fun validColor(value: String, label: String): String {
