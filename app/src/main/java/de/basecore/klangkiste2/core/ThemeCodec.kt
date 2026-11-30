@@ -8,6 +8,8 @@ data class KidTheme(
     val name: String,
     val background: String,
     val backgroundImageBase64: String?,
+    val sleepBackground: String,
+    val sleepBackgroundImageBase64: String?,
     val play: String,
     val pause: String,
     val volumeUp: String,
@@ -31,6 +33,7 @@ object ThemeCodec {
           "version": 1,
           "name": "Prinzessin",
           "background": "#FFF0F7",
+          "sleepBackground": "#FFE3F1",
           "buttons": {
             "play": "#EC4899",
             "pause": "#DB2777",
@@ -50,6 +53,7 @@ object ThemeCodec {
           "version": 1,
           "name": "Ozean",
           "background": "#EAF6FF",
+          "sleepBackground": "#DFF3FF",
           "buttons": {
             "play": "#0EA5E9",
             "pause": "#0284C7",
@@ -71,16 +75,24 @@ object ThemeCodec {
         val name = root.optString("name").trim()
         require(name.isNotEmpty() && name.length <= 40) { "Der Theme-Name fehlt oder ist zu lang." }
         val background = validColor(root.optString("background"), "Hintergrund")
+        val sleepBackground = validColor(root.optString("sleepBackground"), "Schlaf-Hintergrund")
         val buttons = root.optJSONObject("buttons") ?: error("Tastenfarben fehlen.")
         val image = root.optString("backgroundImageBase64").takeIf { it.isNotBlank() }
         image?.let {
             require(it.length <= MAX_IMAGE_CHARS) { "Das Hintergrundbild ist zu groß." }
             require(isSupportedImage(it)) { "Das Hintergrundbild wird nicht unterstützt." }
         }
+        val sleepImage = root.optString("sleepBackgroundImageBase64").takeIf { it.isNotBlank() }
+        sleepImage?.let {
+            require(it.length <= MAX_IMAGE_CHARS) { "Das Schlaf-Hintergrundbild ist zu groß." }
+            require(isSupportedImage(it)) { "Das Schlaf-Hintergrundbild wird nicht unterstützt." }
+        }
         KidTheme(
             name = name,
             background = background,
             backgroundImageBase64 = image,
+            sleepBackground = sleepBackground,
+            sleepBackgroundImageBase64 = sleepImage,
             play = validColor(buttons.optString("play"), "Wiedergabe"),
             pause = validColor(buttons.optString("pause"), "Pause"),
             volumeUp = validColor(buttons.optString("volumeUp"), "Lauter"),
@@ -107,7 +119,9 @@ object ThemeCodec {
             .put("version", VERSION)
             .put("name", theme.name)
             .put("background", theme.background)
+            .put("sleepBackground", theme.sleepBackground)
         theme.backgroundImageBase64?.takeIf { it.isNotBlank() }?.let { root.put("backgroundImageBase64", it) }
+        theme.sleepBackgroundImageBase64?.takeIf { it.isNotBlank() }?.let { root.put("sleepBackgroundImageBase64", it) }
         root.put("buttons", buttons)
         return root.toString(2)
     }
