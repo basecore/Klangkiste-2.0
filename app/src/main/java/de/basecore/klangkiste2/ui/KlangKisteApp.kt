@@ -82,6 +82,9 @@ fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
         showPin = false
         pageName = ParentPage.ADMIN.name
         if (viewModel.sleeping.value) viewModel.dismissSleepView() else viewModel.setChildMode(false)
+        if (viewModel.errorReport.value != null || viewModel.pendingCrashReport.value != null) {
+            viewModel.openErrorReport()
+        }
     }
     val requestParent by rememberUpdatedState<() -> Unit>({
         dismissHint()

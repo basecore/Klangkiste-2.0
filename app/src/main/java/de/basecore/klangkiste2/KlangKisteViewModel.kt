@@ -154,7 +154,7 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  }
  fun showMessage(text:String){_message.value=text}
  fun clearMessage(){_message.value=""}
- fun reportError(report:ErrorReport){val enriched=report.copy(lastAction=lastAction,screen=if(_isChildMode.value)"Kindermodus" else "Elternbereich",freeStorageBytes=usableSpace(app.filesDir.absolutePath),trackCount=tracks.value.size);ErrorLog.add("error: ${enriched.technicalDetail}");_errorReport.value=enriched;_message.value=enriched.userMessage}
+ fun reportError(report:ErrorReport){val enriched=report.copy(lastAction=lastAction,screen=if(_isChildMode.value)"Kindermodus" else "Elternbereich",freeStorageBytes=usableSpace(app.filesDir.absolutePath),trackCount=tracks.value.size);ErrorLog.add("error: ${enriched.technicalDetail}");_errorReport.value=enriched;_message.value=enriched.userMessage;if(_isChildMode.value)playErrorNotice()}
  fun clearErrorReport(){_errorReport.value=null}
  fun openErrorReport(){if(_errorReport.value==null)_errorReport.value=ErrorMessages.manual()}
  fun clearPendingCrashReport(){_pendingCrashReport.value=null}
