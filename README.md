@@ -9,7 +9,7 @@ KlangKiste 2.0 ist eine native Android-Neuentwicklung auf Basis der Ideen, Gesta
 ## APK herunterladen
 
 1. Öffne [GitHub Releases](https://github.com/basecore/Klangkiste-2.0/releases). Wähle die reguläre Veröffentlichung, sobald verfügbar, und lade die `.apk` unter **Assets** herunter. Ein Eintrag mit „Pre-release“ ist eine Vorschau. Die automatisch erzeugten Quellcode-Archive sind keine Installationsdateien.
-2. Die aktuelle Debug-Vorschau ist **v2.0.0-preview.5**. Sie enthält die anklickbare Hintergrundfarbpalette. Sobald das Pre-release veröffentlicht ist, steht hier der direkte APK-Download.
+2. Die aktuelle Debug-Vorschau ist **v2.0.0-preview.7**. Sie enthält eigene Sprachansagen für Ruhezeit, aufgebrauchtes Hörzeitlimit und Gute Nacht. Die Ansage zur maximalen Lautstärke bleibt unverändert. Sobald das Pre-release veröffentlicht ist, steht hier der direkte APK-Download.
 3. Öffne die APK auf dem Gerät. Erlaube bei Bedarf die Installation aus dieser Quelle nur der dafür verwendeten vertrauenswürdigen App.
 4. Vor dem Wechsel von einer Debug-Vorschau auf eine anders signierte APK: JSON exportieren und Audiodateien separat sichern. Bei abweichender Signatur ist kein direktes Update möglich. Eine Deinstallation löscht die App-Daten, auch intern kopierte Medien. Hinweise: [Datenmigration](docs/DATA-MIGRATION.md).
 
@@ -31,7 +31,7 @@ Voraussetzungen: Android 8.0 (API 26) oder neuer; Zielversion Android 15 (API 35
 | Kinderbibliothek | Sammlungskacheln mit bis zu vier verschiedenen Covern und der Anzahl der Hörspiele. Eigene Übercover bleiben erhalten. Titel ohne Bereich bleiben sichtbar; „Alle Titel einzeln“ öffnet die flache Ansicht. |
 | NFC | Tags im Elternbereich einem Titel zuordnen und im Kindermodus zum Start ans Handy halten. Die Zuordnung liegt in der App; der Tag enthält nicht das Hörspiel. |
 | Bibliothek | Dateien und Ordner mit Vorschau importieren, suchen, Titel nach Alter filtern und mehrere Titel auswählen. Audiodateien können verknüpft oder in den App-Speicher kopiert werden. Wiedergabelisten und CUE-Sprungmarken werden unterstützt. |
-| Hörregeln | Eigene Einstellungskarte für Wiedergabefenster, Ruhezeiten und Tageslimits je Wochentag. Resthörzeit und Sperrhinweise im Kindermodus, Abblenddauer und globaler Altersfilter. Titel ohne Altersempfehlung bleiben erlaubt. |
+| Hörregeln | Eigene Einstellungskarte für Wiedergabefenster, Ruhezeiten und Tageslimits je Wochentag. Resthörzeit und Sperrhinweise im Kindermodus, Abblenddauer und globaler Altersfilter. Titel ohne Altersempfehlung bleiben erlaubt. Eigene Sprachansagen für Ruhezeit, aufgebrauchtes Hörzeitlimit und Gute Nacht lassen sich im Elternbereich aufnehmen, anhören, ersetzen und zurücksetzen. Die Ansage zur maximalen Lautstärke bleibt unverändert. |
 | Schlaf-Timer und Display | Timer nach Zeit oder Anzahl der Hörspiele, Displayoptionen und Stromsparansicht beim Umdrehen. |
 | Elternbereich | Einmaliger Hinweis zur Rückkehr aus dem Kindermodus und eine optionale vierstellige PIN mit Wartezeiten nach Fehlversuchen. Dazu Nutzungsstatistik, Lautstärkebegrenzung und Testton, Prüfung auf eine deutsche Vorlesestimme und Android-App-Pinning. |
 | Daten und Inhalte | JSON-Import und -Export, Migration bestehender PWA-Backups, erneutes Verknüpfen fehlender Audiodateien, OHRKA-Onlinekatalog für Metadaten mit separater Audiozuordnung sowie optionale Online-Beispiele. |
@@ -52,13 +52,13 @@ Unter **Elternbereich → Einstellungen → Kindermodus & Bibliothek** lässt si
 2. Nutze „Wiedergabezeit begrenzen“, wenn täglich nur ein bestimmtes Hörfenster gelten soll, etwa 07:00–19:30 Uhr. Ruhezeiten sperren dagegen bestimmte Zeiträume an ausgewählten Starttagen, auch über Mitternacht. Für eine einfache tägliche Nachtsperre genügt eine der beiden Einstellungen.
 3. Lege unter „Hörzeitlimits“ fest, wie viele Minuten pro Tag an den ausgewählten Wochentagen gehört werden dürfen. Pro Wochentag gilt höchst ein Tageslimit. Ohne Eintrag ist der Tag zeitlich unbegrenzt, sofern keine andere Hörregel greift.
 4. Ruhezeiten und Hörzeitlimits lassen sich über eigene Dialoge hinzufügen, bearbeiten und löschen. Wähle anschließend „Regeln speichern“.
-5. Im Kindermodus zeigt die Resthörzeit oben rechts das verbleibende Tagesbudget, getrennt vom Schlaf-Timer. Ein Text am Play-Knopf erklärt eine aktive Ruhezeit, ein aufgebrauchtes Limit oder ein geschlossenes Hörfenster. Optionale MP3-Ansagen sind vorbereitet; eigene Aufnahmen sind nicht enthalten.
+5. Im Kindermodus zeigt die Resthörzeit oben rechts das verbleibende Tagesbudget, getrennt vom Schlaf-Timer. Ein Text am Play-Knopf erklärt eine aktive Ruhezeit, ein aufgebrauchtes Limit oder ein geschlossenes Hörfenster. Eigene Sprachansagen für Ruhezeit, aufgebrauchtes Hörzeitlimit und Gute Nacht können unter **Elternbereich → Einstellungen → Sprachansagen** aufgenommen werden.
 
 ## Schnellstart
 
 1. Im Elternbereich eigene Hörspiele oder Musik importieren.
 2. Optional einen NFC-Tag scannen und einem Titel zuordnen.
-3. Bibliothek, Würfel-Taste, Altersfilter und Hörregeln in den Einstellungen festlegen. Bei Bedarf die Eltern-PIN einschalten.
+3. Bibliothek, Würfel-Taste, Altersfilter, Hörregeln und bei Bedarf eigene Sprachansagen in den Einstellungen festlegen. Optional die Eltern-PIN einschalten.
 4. „Zum Kindermodus“ wählen, den einmaligen Hinweis lesen und einen Titel abspielen, würfeln oder einen zugeordneten Tag ans Handy halten.
 5. Für die Rückkehr fünfmal oben rechts tippen und, falls aktiviert, die PIN eingeben.
 
@@ -69,6 +69,10 @@ Lokale Audiodateien lassen sich offline abspielen. Verknüpfte Dateien müssen f
 ### Umgesetzt: Eigene Hörregeln-Karte
 
 Die dauerhaft sichtbare Karte, die Regeleditoren, die Resthörzeit und die Sperrhinweise sind mit [PR #10](https://github.com/basecore/Klangkiste-2.0/pull/10) in `main` übernommen. Der [Debug-Build des Feature-Commits](https://github.com/basecore/Klangkiste-2.0/actions/runs/46304706958) war erfolgreich; der Gerätetest wurde bestätigt. Gradle-Unit-Tests und eigene MP3-Aufnahmen wurden nicht geprüft. Siehe [Entwurf der Versionshinweise für Vorschau 4](docs/RELEASE-NOTES-v2.0.0-preview.4.md).
+
+### Umgesetzt: Eigene Sprachansagen
+
+Im Elternbereich lassen sich eigene Ansagen für Ruhezeit, aufgebrauchtes Hörzeitlimit und Gute Nacht aufnehmen, anhören, ersetzen und auf die Standardtexte zurücksetzen. Die Ansage zur maximalen Lautstärke bleibt unverändert. Die Aufnahmen bleiben lokal auf dem Gerät, werden in der JSON-Sicherung berücksichtigt und funktionieren auch ohne MP3-Dateien. Die Funktion ist mit [PR #17](https://github.com/basecore/Klangkiste-2.0/pull/17) in `main` übernommen.
 
 ### Umgesetzt: Anklickbare Farbpalette
 
@@ -87,7 +91,6 @@ Die folgenden Ideen sind noch nicht umgesetzt. Reihenfolge und Machbarkeit sind 
 
 ### Oberfläche und Personalisierung
 
-- **Eigene MP3-Ansagen aufnehmen:** Im Elternbereich die Ansagen für Ruhezeit, aufgebrauchtes Hörzeitlimit, Gute Nacht und maximale Lautstärke selbst aufnehmen, anhören, ersetzen und auf die Standardtexte zurücksetzen. Die vier vorgesehenen Ansagen sind: „Jetzt ist Ruhezeit.“, „Deine Hörzeit für heute ist aufgebraucht.“, „Das war die letzte Geschichte für heute. Jetzt ist Schlafenszeit. Gute Nacht.“ und „Das ist die maximale Lautstärke.“ Die Aufnahmen bleiben lokal auf dem Gerät, werden in der JSON-Sicherung berücksichtigt und funktionieren auch ohne MP3-Dateien. Vor der Umsetzung sind Mikrofonberechtigung, Aufnahmequalität, Speicherplatz und Datenschutz zu prüfen.
 - **Eigene und importierbare Designs:** Tastenfarben und Hintergrund kombinieren und als Theme speichern. Denkbar sind ein Prinzessinnen-Design in Pink, Lila und Rosa oder ein blaues Design mit passendem Hintergrund. Community-Themes sollen sich separat erstellen und importieren lassen; geschützte Bilder nur bei geklärten Bildrechten.
 - **Optionale CoverFlow-Ansicht:** Wie beim früheren iPod horizontal durch große Hörspielcover blättern, zusätzlich zur bestehenden Bibliotheksansicht.
 
