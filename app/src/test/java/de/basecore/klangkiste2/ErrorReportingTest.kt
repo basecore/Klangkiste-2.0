@@ -63,7 +63,7 @@ class ErrorReportingTest {
         assertFalse(text.contains("xyz"))
         assertTrue(text.contains("Import gestartet"))
         assertTrue(text.contains("Elternbereich"))
-        assertTrue(text.contains("Anzahl Titel: 5"))
+        assertTrue(text.contains("**Anzahl Titel:** 5"))
         assertTrue(text.contains("Log (bereinigt)"))
     }
 
