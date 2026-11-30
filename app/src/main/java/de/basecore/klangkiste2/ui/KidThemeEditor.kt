@@ -257,16 +257,37 @@ private fun previewColor(value: String): Color = if (rgb.matches(value)) themeCo
 @Composable
 private fun ThemeColorField(label: String, value: String, busy: Boolean, onChange: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
+
     Column {
-        OutlinedButton(enabled = !busy, onClick = { open = true }, Modifier.fillMaxWidth()) {
-            Box(Modifier.size(20.dp).background(previewColor(value), RoundedCornerShape(4.dp)))
+        OutlinedButton(
+            onClick = { open = true },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
+                Modifier
+                    .size(20.dp)
+                    .background(previewColor(value), RoundedCornerShape(4.dp))
+            )
             Spacer(Modifier.width(8.dp))
             Text(label)
         }
+
         if (open) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 palette.forEach { color ->
-                    Box(Modifier.size(32.dp).background(themeColor(color), RoundedCornerShape(6.dp)).clickable { onChange(color); open = false })
+                    Box(
+                        Modifier
+                            .size(32.dp)
+                            .background(themeColor(color), RoundedCornerShape(6.dp))
+                            .clickable {
+                                onChange(color)
+                                open = false
+                            }
+                    )
                 }
             }
         }
