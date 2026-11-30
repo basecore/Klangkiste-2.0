@@ -185,14 +185,16 @@ fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
             }
         }
         val activeNotice = pendingCrash ?: errorReport
-        if (activeNotice != null) {
-            if (child) {
-                ChildErrorNotice(
-                    onDismiss = { viewModel.clearPendingCrashReport(); viewModel.clearErrorReport() },
-                    onPlay = { viewModel.playErrorNotice() }
-                )
-            } else {
-                ErrorReportDialog(activeNotice, appVersion = "2.0.0", onDismiss = { viewModel.clearPendingCrashReport(); viewModel.clearErrorReport() })
+        if (child) {
+            activeNotice?.let { notice ->
+                ChildErrorNotice(notice)
+            }
+        } else {
+            pendingCrash?.let { crash ->
+                ErrorReportDialog(crash, appVersion = "2.0.0", onDismiss = { viewModel.clearPendingCrashReport() })
+            }
+            errorReport?.let { report ->
+                ErrorReportDialog(report, appVersion = "2.0.0", onDismiss = { viewModel.clearErrorReport() })
             }
         }
     }
