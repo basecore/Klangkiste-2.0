@@ -210,65 +210,54 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
 
 @Composable
 private fun StorageOverviewCard(storage: StorageOverview?, trackCount: Int) {
-    val managed = storage?.managedAudioBytes ?: 0L
-    val appFree = storage?.appFreeBytes ?: 0L
-    val sdFree = storage?.sdCardFreeBytes
-    val total = managed + appFree + (sdFree ?: 0L)
-    val managedFraction = if (total > 0) managed.toFloat() / total else 0f
-    val appFreeFraction = if (total > 0) appFree.toFloat() / total else 0f
-    val sdFraction = if (total > 0 && sdFree != null) sdFree.toFloat() / total else 0f
     OutlinedCard(Modifier.fillMaxWidth(), shape = StoragePanelShape, colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), border = CardDefaults.outlinedCardBorder().copy(width = 1.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Speicher", color = StorageAccent, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             if (storage == null) {
                 StorageNote("Speicher wird berechnet …")
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Box(Modifier.size(96.dp)) {
-                        Canvas(Modifier.fillMaxSize()) {
-                            val stroke = 14.dp.toPx()
-                            val inset = stroke / 2
-                            val arcSize = Size(size.width - stroke, size.height - stroke)
-                            var start = -90f
-                            if (total > 0) {
-                                drawArc(StorageUsed, startAngle = start, sweepAngle = managedFraction * 360f, useCenter = false,
-                                    style = Stroke(stroke, cap = StrokeCap.Butt), topLeft = Offset(inset, inset), size = arcSize)
-                                start += managedFraction * 360f
-                                drawArc(StorageAccent, startAngle = start, sweepAngle = appFreeFraction * 360f, useCenter = false,
-                                    style = Stroke(stroke, cap = StrokeCap.Butt), topLeft = Offset(inset, inset), size = arcSize)
-                                start += appFreeFraction * 360f
-                                if (sdFree != null) drawArc(StorageSd, startAngle = start, sweepAngle = sdFraction * 360f, useCenter = false,
-                                    style = Stroke(stroke, cap = StrokeCap.Butt), topLeft = Offset(inset, inset), size = arcSize)
-                            } else {
-                                drawArc(Color.White.copy(alpha = .13f), startAngle = 0f, sweepAngle = 360f, useCenter = false,
-                                    style = Stroke(stroke, cap = StrokeCap.Butt), topLeft = Offset(inset, inset), size = arcSize)
-                            }
-                        }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        StorageLegend("App-Speicher frei", appFree, StorageAccent)
-                        StorageLegend("Hörspiele/Lieder", managed, StorageUsed)
-                        sdFree?.let { StorageLegend("SD-Karte frei", it, StorageSd) }
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.Top) {
+                    StorageRing("Interner Speicher", storage.internalTotalBytes, storage.internalFreeBytes, storage.internalAudioBytes, storage.linkedInternalBytes, storage.linkedInternalCount, StorageAccent)
+                    storage.sdTotalBytes?.let { total ->
+                        StorageRing("SD-Karte", total, storage.sdCardFreeBytes ?: 0L, storage.sdAudioBytes, storage.linkedSdBytes, storage.linkedSdCount, StorageSd)
                     }
                 }
                 HorizontalDivider()
                 StorageMetric("Hörspiele/Lieder", trackCount.toString())
                 StorageMetric("Audiodateien", storage.audioPartCount.toString())
                 StorageMetric("Verknüpfte externe Dateien", storage.linkedAudioPartCount.toString())
-                StorageNote("Verknüpfte externe Dateien sind nicht im App-Speicher enthalten.")
+                StorageNote("Verknüpfte externe Dateien liegen außerhalb des App-Speichers. Ihre Größe und ihr Speicherort werden je Datenträger ausgewiesen.")
             }
         }
     }
 }
 
 @Composable
-private fun StorageLegend(label: String, bytes: Long, color: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(color))
-        Column {
-            Text(label, style = MaterialTheme.typography.bodySmall)
-            Text(StorageFormatting.formatBytes(bytes), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+private fun StorageRing(title: String, totalBytes: Long, freeBytes: Long, audioBytes: Long, linkedBytes: Long, linkedCount: Int, freeColor: Color) {
+    val used = (totalBytes - freeBytes).coerceAtLeast(0L)
+    val usedFraction = if (totalBytes > 0) used.toFloat() / totalBytes else 0f
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        Box(Modifier.size(96.dp)) {
+            Canvas(Modifier.fillMaxSize()) {
+                val stroke = 14.dp.toPx()
+                val inset = stroke / 2
+                val arcSize = Size(size.width - stroke, size.height - stroke)
+                if (totalBytes > 0) {
+                    drawArc(StorageUsed, startAngle = -90f, sweepAngle = usedFraction * 360f, useCenter = false,
+                        style = Stroke(stroke, cap = StrokeCap.Butt), topLeft = Offset(inset, inset), size = arcSize)
+                    drawArc(freeColor, startAngle = -90f + usedFraction * 360f, sweepAngle = (1f - usedFraction) * 360f, useCenter = false,
+                        style = Stroke(stroke, cap = StrokeCap.Butt), topLeft = Offset(inset, inset), size = arcSize)
+                } else {
+                    drawArc(Color.White.copy(alpha = .13f), startAngle = 0f, sweepAngle = 360f, useCenter = false,
+                        style = Stroke(stroke, cap = StrokeCap.Butt), topLeft = Offset(inset, inset), size = arcSize)
+                }
+            }
         }
+        Text("Belegt: ${StorageFormatting.formatBytes(used)}", style = MaterialTheme.typography.bodySmall)
+        Text("Frei: ${StorageFormatting.formatBytes(freeBytes)}", style = MaterialTheme.typography.bodySmall)
+        Text("Hörspiele/Lieder: ${StorageFormatting.formatBytes(audioBytes)}", style = MaterialTheme.typography.bodySmall)
+        Text("Verknüpfte Dateien: $linkedCount (${StorageFormatting.formatBytes(linkedBytes)})", style = MaterialTheme.typography.bodySmall)
     }
 }
 
