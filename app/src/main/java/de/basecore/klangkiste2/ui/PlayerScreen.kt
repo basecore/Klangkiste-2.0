@@ -256,43 +256,47 @@ private fun FullBackground(uri: String) {
 }
 
 @Composable
-private fun produceBatteryLevel(enabled: Boolean): State<Int?> = produceState(initialValue = null, enabled) {
-    if (!enabled) {
-        value = null
-        return@produceState
-    }
+private fun produceBatteryLevel(enabled: Boolean): State<Int?> {
     val context = LocalContext.current
-    val manager = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-    value = manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 1..100 }
-    val receiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, intent: Intent) {
-            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-            if (level >= 0 && scale > 0) value = ((level * 100) / scale)
+    return produceState(initialValue = null, enabled) {
+        if (!enabled) {
+            value = null
+            return@produceState
         }
+        val manager = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        value = manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 1..100 }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+                if (level >= 0 && scale > 0) value = ((level * 100) / scale)
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        awaitDispose { context.unregisterReceiver(receiver) }
     }
-    ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
-    awaitDispose { context.unregisterReceiver(receiver) }
 }
 
 @Composable
-private fun produceWifiConnected(enabled: Boolean): State<Boolean?> = produceState(initialValue = null, enabled) {
-    if (!enabled) {
-        value = null
-        return@produceState
-    }
+private fun produceWifiConnected(enabled: Boolean): State<Boolean?> {
     val context = LocalContext.current
-    val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-    fun isConnected(): Boolean {
-        val network = manager.activeNetwork
-        val capabilities = network?.let { manager.getNetworkCapabilities(it) }
-        return capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&
-            capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
-    }
-    value = isConnected()
-    while (true) {
-        delay(5000)
+    return produceState(initialValue = null, enabled) {
+        if (!enabled) {
+            value = null
+            return@produceState
+        }
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        fun isConnected(): Boolean {
+            val network = manager.activeNetwork
+            val capabilities = network?.let { manager.getNetworkCapabilities(it) }
+            return capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&
+                capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        }
         value = isConnected()
+        while (true) {
+            delay(5000)
+            value = isConnected()
+        }
     }
 }
 
