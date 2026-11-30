@@ -74,6 +74,10 @@ Die dauerhaft sichtbare Karte, die Regeleditoren, die Resthörzeit und die Sperr
 
 Die Hintergrundfarbe lässt sich über Farbfelder mit sichtbarer Auswahl und Vorschau wählen. Ein optionales Feld akzeptiert exakte Hexwerte; ungültige Eingaben überschreiben die gespeicherte Farbe nicht. Eigene Hintergrundbilder und der Originalhintergrund bleiben erhalten. Die Funktion ist für **v2.0.0-preview.5** vorgesehen.
 
+### Umgesetzt: Speicher- und NFC-Anzeigen
+
+Im Elternbereich zeigt die Speicherübersicht jetzt den internen Speicher und – falls vorhanden – die SD-Karte getrennt. Jeder Ring zeigt Belegung, freien Platz, die Belegung durch Hörspiele und Lieder sowie verknüpfte externe Dateien. NFC-zugeordnete Titel sind mit einem Badge gekennzeichnet. Die Funktion ist mit [PR #15](https://github.com/basecore/Klangkiste-2.0/pull/15) in `main` übernommen.
+
 Die folgenden Ideen sind noch nicht umgesetzt. Reihenfolge und Machbarkeit sind offen; externe Integrationen hängen von kompatibler Hardware, verfügbaren Schnittstellen und den jeweiligen Nutzungsbedingungen ab.
 
 ### Wiedergabe, NFC und Erweiterungen
@@ -86,7 +90,6 @@ Die folgenden Ideen sind noch nicht umgesetzt. Reihenfolge und Machbarkeit sind 
 - **Eigene MP3-Ansagen aufnehmen:** Im Elternbereich die Ansagen für Ruhezeit, aufgebrauchtes Hörzeitlimit, Gute Nacht und maximale Lautstärke selbst aufnehmen, anhören, ersetzen und auf die Standardtexte zurücksetzen. Die vier vorgesehenen Ansagen sind: „Jetzt ist Ruhezeit.“, „Deine Hörzeit für heute ist aufgebraucht.“, „Das war die letzte Geschichte für heute. Jetzt ist Schlafenszeit. Gute Nacht.“ und „Das ist die maximale Lautstärke.“ Die Aufnahmen bleiben lokal auf dem Gerät, werden in der JSON-Sicherung berücksichtigt und funktionieren auch ohne MP3-Dateien. Vor der Umsetzung sind Mikrofonberechtigung, Aufnahmequalität, Speicherplatz und Datenschutz zu prüfen.
 - **Eigene und importierbare Designs:** Tastenfarben und Hintergrund kombinieren und als Theme speichern. Denkbar sind ein Prinzessinnen-Design in Pink, Lila und Rosa oder ein blaues Design mit passendem Hintergrund. Community-Themes sollen sich separat erstellen und importieren lassen; geschützte Bilder nur bei geklärten Bildrechten.
 - **Optionale CoverFlow-Ansicht:** Wie beim früheren iPod horizontal durch große Hörspielcover blättern, zusätzlich zur bestehenden Bibliotheksansicht.
-- **Mehr Statusanzeigen:** Im Kindermodus optional Akku- und WLAN-Status anzeigen. Im Elternbereich freien Gerätespeicher anzeigen und gekoppelte Hörspiele mit einem NFC-Symbol kennzeichnen.
 
 ### Fernverwaltung und Fehler melden
 
