@@ -7,12 +7,15 @@ import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items as listItems
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -24,7 +27,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -46,6 +54,11 @@ import org.json.JSONArray
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+
+private val StorageAccent = Color(0xFF55D993)
+private val StorageUsed = Color(0xFFB74E3A)
+private val StorageSd = Color(0xFF74B9FF)
+private val StoragePanelShape = RoundedCornerShape(14.dp)
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
@@ -195,19 +208,80 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
     if (clear) DeleteConfirmation("Datenbank leeren?", "Tracks, NFC-Zuordnungen und Verlauf werden gelöscht.", { clear = false }) { vm.clearAll(); clear = false }
 }
 
-@Composable private fun StorageOverviewCard(storage: StorageOverview?, trackCount: Int) {
-    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF42494C), contentColor = Color.White)) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Speicher", fontWeight = FontWeight.Bold)
+@Composable
+private fun StorageOverviewCard(storage: StorageOverview?, trackCount: Int) {
+    val managed = storage?.managedAudioBytes ?: 0L
+    val appFree = storage?.appFreeBytes ?: 0L
+    val sdFree = storage?.sdCardFreeBytes
+    val total = managed + appFree + (sdFree ?: 0L)
+    val managedFraction = if (total > 0) managed.toFloat() / total else 0f
+    val appFreeFraction = if (total > 0) appFree.toFloat() / total else 0f
+    val sdFraction = if (total > 0 && sdFree != null) sdFree.toFloat() / total else 0f
+    OutlinedCard(Modifier.fillMaxWidth(), shape = StoragePanelShape, colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), border = CardDefaults.outlinedCardBorder().copy(width = 1.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Speicher", color = StorageAccent, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             if (storage == null) {
-                Text("Speicher wird berechnet …", style = MaterialTheme.typography.bodySmall)
+                StorageNote("Speicher wird berechnet …")
             } else {
-                Text("App-Speicher frei: ${StorageFormatting.formatBytes(storage.appFreeBytes)}", style = MaterialTheme.typography.bodySmall)
-                Text("Hörspiele/Lieder: $trackCount Titel · ${storage.audioPartCount} Audiodateien · ${StorageFormatting.formatBytes(storage.managedAudioBytes)} belegt", style = MaterialTheme.typography.bodySmall)
-                Text(if (storage.sdCardFreeBytes != null) "SD-Karte frei: ${StorageFormatting.formatBytes(storage.sdCardFreeBytes)}" else "SD-Karte nicht verfügbar", style = MaterialTheme.typography.bodySmall)
-                Text("Verknüpfte externe Dateien sind nicht im App-Speicher enthalten.", style = MaterialTheme.typography.bodySmall)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Box(Modifier.size(96.dp)) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val stroke = 14.dp.toPx()
+                            val inset = stroke / 2
+                            val arcSize = Size(size.width - stroke, size.height - stroke)
+                            var start = -90f
+                            if (total > 0) {
+                                drawArc(StorageUsed, startAngle = start, sweepAngle = managedFraction * 360f, useCenter = false,
+                                    style = Stroke(stroke, cap = StrokeCap.Butt), topLeft = Offset(inset, inset), size = arcSize)
+                                start += managedFraction * 360f
+                                drawArc(StorageAccent, startAngle = start, sweepAngle = appFreeFraction * 360f, useCenter = false,
+                                    style = Stroke(stroke, cap = StrokeCap.Butt), topLeft = Offset(inset, inset), size = arcSize)
+                                start += appFreeFraction * 360f
+                                if (sdFree != null) drawArc(StorageSd, startAngle = start, sweepAngle = sdFraction * 360f, useCenter = false,
+                                    style = Stroke(stroke, cap = StrokeCap.Butt), topLeft = Offset(inset, inset), size = arcSize)
+                            } else {
+                                drawArc(Color.White.copy(alpha = .13f), startAngle = 0f, sweepAngle = 360f, useCenter = false,
+                                    style = Stroke(stroke, cap = StrokeCap.Butt), topLeft = Offset(inset, inset), size = arcSize)
+                            }
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        StorageLegend("App-Speicher frei", appFree, StorageAccent)
+                        StorageLegend("Hörspiele/Lieder", managed, StorageUsed)
+                        sdFree?.let { StorageLegend("SD-Karte frei", it, StorageSd) }
+                    }
+                }
+                HorizontalDivider()
+                StorageMetric("Hörspiele/Lieder", trackCount.toString())
+                StorageMetric("Audiodateien", storage.audioPartCount.toString())
+                StorageMetric("Verknüpfte externe Dateien", storage.linkedAudioPartCount.toString())
+                StorageNote("Verknüpfte externe Dateien sind nicht im App-Speicher enthalten.")
             }
         }
+    }
+}
+
+@Composable
+private fun StorageLegend(label: String, bytes: Long, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+        Column {
+            Text(label, style = MaterialTheme.typography.bodySmall)
+            Text(StorageFormatting.formatBytes(bytes), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun StorageNote(text: String) {
+    Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+private fun StorageMetric(label: String, value: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        Text(value, color = StorageAccent, fontWeight = FontWeight.Bold)
     }
 }
 
