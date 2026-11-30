@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package de.basecore.klangkiste2.ui
 
 import android.Manifest
@@ -219,7 +221,6 @@ private fun VoicePromptsSection(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun VoicePromptCard(
     vm: KlangKisteViewModel,
@@ -347,7 +348,6 @@ private fun LimitEditor(current: Int, previous: Set<Int>, available: Set<Int>, o
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DayChips(days: Set<Int>, available: Set<Int>, onChange: (Set<Int>) -> Unit) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
