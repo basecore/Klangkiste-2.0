@@ -102,3 +102,25 @@ fun ErrorReportDialog(report: ErrorReport, appVersion: String, onDismiss: () -> 
         )
     }
 }
+
+@Composable
+fun ChildErrorNotice(onDismiss: () -> Unit, onPlay: () -> Unit) {
+    MaterialTheme(colorScheme = ReportColors) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Oh, ein Fehler ist passiert.", color = ReportBlue) },
+            text = { Text("Bitte hole einen Erwachsenen.") },
+            confirmButton = {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onPlay(); onDismiss() },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = ReportGreen, contentColor = ReportBackground)
+                    ) { Text("Erwachsenen holen") }
+                    TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Schließen") }
+                }
+            },
+            dismissButton = {}
+        )
+    }
+}

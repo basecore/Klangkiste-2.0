@@ -36,6 +36,13 @@ enum class CustomVoicePrompt(
         "hoerzeit_aufgebraucht.m4a",
         "Deine Hörzeit für heute ist aufgebraucht.",
         false
+    ),
+    ERROR(
+        "error",
+        "Fehler",
+        "fehler.m4a",
+        "Oh, ein Fehler ist passiert. Bitte hole einen Erwachsenen.",
+        false
     );
 
     companion object {

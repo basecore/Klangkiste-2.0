@@ -360,6 +360,37 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
   }
  }
 
+ fun playErrorNotice(){
+  releaseVoicePlayer()
+  when(val source=voicePrompts.source(CustomVoicePrompt.ERROR)){
+   is VoicePromptSource.Saved -> {
+    val player=runCatching{MediaPlayer.create(app,Uri.fromFile(source.file))}.getOrNull()
+    if(player!=null){
+     startVoicePlayer(player)
+    }else{
+     speakErrorFallback()
+    }
+   }
+   is VoicePromptSource.Bundled -> {
+    val player=runCatching{MediaPlayer.create(app,source.resourceId)}.getOrNull()
+    if(player!=null){
+     startVoicePlayer(player)
+    }else{
+     speakErrorFallback()
+    }
+   }
+   VoicePromptSource.Unavailable -> speakErrorFallback()
+  }
+ }
+
+ private fun speakErrorFallback(){
+  if(_ttsAvailable.value){
+   tts?.speak(CustomVoicePrompt.ERROR.defaultText,TextToSpeech.QUEUE_FLUSH,null,"klangkiste-error")
+  }else{
+   _message.value=CustomVoicePrompt.ERROR.defaultText
+  }
+ }
+
  private fun fallbackToBundledVoicePrompt(prompt:CustomVoicePrompt){
   if(prompt!=CustomVoicePrompt.GOODNIGHT){
    _message.value="Keine Ansage verfügbar."
