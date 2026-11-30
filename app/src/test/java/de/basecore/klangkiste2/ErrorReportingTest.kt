@@ -1,12 +1,16 @@
 package de.basecore.klangkiste2
 
+import de.basecore.klangkiste2.core.CrashReportStore
+import de.basecore.klangkiste2.core.ErrorKind
 import de.basecore.klangkiste2.core.ErrorLog
 import de.basecore.klangkiste2.core.ErrorMessages
 import de.basecore.klangkiste2.core.ErrorReportRedactor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class ErrorReportingTest {
 
@@ -52,11 +56,29 @@ class ErrorReportingTest {
     }
 
     @Test
-    fun reportTextContainsLogButNoSecrets() {
-        val report = ErrorMessages.importFailed("pin=9999 nfc_id=04A3").copy(logText = "token=xyz")
+    fun reportTextContainsContextButNoSecrets() {
+        val report = ErrorMessages.importFailed("pin=9999 nfc_id=04A3").copy(logText = "token=xyz", lastAction = "Import gestartet", screen = "Elternbereich", freeStorageBytes = 1048576L, trackCount = 5)
         val text = report.buildReportText("2.0.0")
         assertFalse(text.contains("9999"))
         assertFalse(text.contains("xyz"))
+        assertTrue(text.contains("Import gestartet"))
+        assertTrue(text.contains("Elternbereich"))
+        assertTrue(text.contains("Anzahl Titel: 5"))
         assertTrue(text.contains("Log (bereinigt)"))
+    }
+
+    @Test
+    fun crashReportRoundTrip() {
+        val dir = File.createTempFile("crashtest", "").parentFile!!
+        val report = ErrorMessages.crash("NullPointerException at line 42", "log line").copy(lastAction = "Wiedergabe gestartet", screen = "Kindermodus", freeStorageBytes = 2048L, trackCount = 3)
+        CrashReportStore.save(dir, report)
+        val loaded = CrashReportStore.load(dir)
+        assertNotNull(loaded)
+        assertEquals(ErrorKind.CRASH, loaded!!.kind)
+        assertEquals("Wiedergabe gestartet", loaded.lastAction)
+        assertEquals("Kindermodus", loaded.screen)
+        assertEquals(3, loaded.trackCount)
+        assertEquals(2048L, loaded.freeStorageBytes)
+        CrashReportStore.clear(dir)
     }
 }

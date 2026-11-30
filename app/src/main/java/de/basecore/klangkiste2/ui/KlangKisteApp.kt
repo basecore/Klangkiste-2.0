@@ -53,6 +53,7 @@ fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
     val faceDown by viewModel.faceDown.collectAsState()
     val message by viewModel.message.collectAsState()
     val errorReport by viewModel.errorReport.collectAsState()
+    val pendingCrash by viewModel.pendingCrashReport.collectAsState()
     val currentId by viewModel.currentTrackId.collectAsState()
     val active = tracks.firstOrNull { it.track.id == currentId }
     val snack = remember { SnackbarHostState() }
@@ -179,6 +180,9 @@ fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
                     if (showPin) "Der Elternzugang konnte nicht gespeichert werden." else null
                 } else error
             }
+        }
+        pendingCrash?.let { crash ->
+            ErrorReportDialog(crash, appVersion = "2.0.0", onDismiss = { viewModel.clearPendingCrashReport() })
         }
         errorReport?.let { report ->
             ErrorReportDialog(report, appVersion = "2.0.0", onDismiss = { viewModel.clearErrorReport() })
