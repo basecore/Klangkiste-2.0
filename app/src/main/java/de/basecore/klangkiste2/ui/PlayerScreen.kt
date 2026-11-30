@@ -98,14 +98,18 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
     val colorful = childMode && settings.colorfulControls
     Box(Modifier.fillMaxSize().background(
         when {
-            childMode && theme != null -> themeColor(theme.background)
-            childMode && settings.backgroundMode == "color" -> bg
+            childMode && theme?.backgroundMode == "color" -> themeColor(theme.background)
+            childMode && theme == null && settings.backgroundMode == "color" -> bg
             else -> Navy
         }
     )) {
-        if (childMode && themeImage != null) {
-            ThemeBackgroundImage(themeImage)
-        } else if (childMode && settings.backgroundMode != "color") {
+        if (childMode && theme?.backgroundMode == "image") {
+            if (themeImage != null) {
+                ThemeBackgroundImage(themeImage)
+            } else {
+                Image(painterResource(R.drawable.kids_background), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
+        } else if (childMode && theme == null && settings.backgroundMode != "color") {
             val uri = settings.backgroundUri
             if (settings.backgroundMode == "image" && !uri.isNullOrBlank()) FullBackground(uri)
             else Image(painterResource(R.drawable.kids_background), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -355,10 +359,19 @@ fun SleepOverlay(blackout: Boolean, settings: AppSettingsEntity, onExit: () -> U
         if (!blackout) {
             val transition = rememberInfiniteTransition(label = "sleep")
             val scale by transition.animateFloat(1f, 1.04f, infiniteRepeatable(tween(3000), RepeatMode.Reverse), label = "pulse")
-            val textColor = theme?.let { themeColor(ThemeCodec.foregroundFor(it.sleepBackground)) } ?: Color.White
-            if (theme != null) {
+            val textColor = if (theme?.sleepBackgroundMode == "color") {
+                themeColor(ThemeCodec.foregroundFor(theme.sleepBackground))
+            } else {
+                Color.White
+            }
+            if (theme != null && theme.sleepBackgroundMode == "color") {
                 Box(Modifier.fillMaxSize().background(themeColor(theme.sleepBackground)))
-                theme.sleepBackgroundImageBase64?.let { ThemeBackgroundImage(it) }
+            } else if (theme != null && theme.sleepBackgroundMode == "image") {
+                if (theme.sleepBackgroundImageBase64 != null) {
+                    ThemeBackgroundImage(theme.sleepBackgroundImageBase64)
+                } else {
+                    Image(painterResource(R.drawable.background_sleep), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
             } else {
                 Image(painterResource(R.drawable.background_sleep), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
