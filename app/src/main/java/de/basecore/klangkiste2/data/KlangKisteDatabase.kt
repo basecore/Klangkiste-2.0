@@ -93,7 +93,8 @@ data class AppSettingsEntity(
     val ttsEnabled: Boolean = false,
     val lastTrackId: String? = null,
     val showBatteryStatus: Boolean = false,
-    val showWifiStatus: Boolean = false
+    val showWifiStatus: Boolean = false,
+    val themeJson: String = ""
 )
 
 data class TrackWithAudio(
@@ -137,7 +138,7 @@ data class TrackWithAudio(
     @Query("DELETE FROM playback_events") suspend fun clear()
 }
 
-@Database(entities = [TrackEntity::class, AudioPartEntity::class, NfcTagEntity::class, PlaybackEventEntity::class, AppSettingsEntity::class], version = 2, exportSchema = false)
+@Database(entities = [TrackEntity::class, AudioPartEntity::class, NfcTagEntity::class, PlaybackEventEntity::class, AppSettingsEntity::class], version = 3, exportSchema = false)
 abstract class KlangKisteDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
     abstract fun audioPartDao(): AudioPartDao
@@ -151,10 +152,15 @@ abstract class KlangKisteDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE app_settings ADD COLUMN showWifiStatus INTEGER NOT NULL DEFAULT 0")
             }
         }
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE app_settings ADD COLUMN themeJson TEXT NOT NULL DEFAULT ''")
+            }
+        }
         @Volatile private var instance: KlangKisteDatabase? = null
         fun get(context: Context): KlangKisteDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, KlangKisteDatabase::class.java, "klangkiste-2.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build().also { instance = it }
         }
     }

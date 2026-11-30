@@ -47,9 +47,11 @@ import androidx.core.content.ContextCompat
 import de.basecore.klangkiste2.KlangKisteViewModel
 import de.basecore.klangkiste2.R
 import de.basecore.klangkiste2.core.DailyListeningLedger
+import de.basecore.klangkiste2.core.ThemeCodec
 import de.basecore.klangkiste2.data.AppSettingsEntity
 import de.basecore.klangkiste2.data.TrackWithAudio
 import java.time.ZonedDateTime
+import java.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -59,6 +61,8 @@ private val Green = Color(0xFF2ECC71)
 private val Blue = Color(0xFF3498DB)
 private val Gray = Color(0xFFDFE4EA)
 private val Red = Color(0xFFFF4757)
+
+internal fun themeColor(hex: String): Color = Color(AndroidColor.parseColor(hex))
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -78,6 +82,12 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
     val wifiConnected by produceWifiConnected(showWifi)
     val title = active?.track?.title ?: "Bereit zum Spielen!"
     val bg = remember(settings.backgroundColor) { runCatching { Color(AndroidColor.parseColor(settings.backgroundColor)) }.getOrDefault(Navy) }
+    val theme = remember(settings.themeJson) {
+        settings.themeJson.takeIf { it.isNotBlank() }?.let { json ->
+            runCatching { ThemeCodec.parse(json).getOrNull() }.getOrNull()
+        }
+    }
+    val themeImage = theme?.backgroundImageBase64
     val coverShape = RoundedCornerShape(20.dp)
     val volumeLevel = volume.coerceIn(0f, 1f)
     val volumeColor = when {
@@ -86,8 +96,16 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
         else -> Green
     }
     val colorful = childMode && settings.colorfulControls
-    Box(Modifier.fillMaxSize().background(if (childMode && settings.backgroundMode == "color") bg else Navy)) {
-        if (childMode && settings.backgroundMode != "color") {
+    Box(Modifier.fillMaxSize().background(
+        when {
+            childMode && theme != null -> themeColor(theme.background)
+            childMode && settings.backgroundMode == "color" -> bg
+            else -> Navy
+        }
+    )) {
+        if (childMode && themeImage != null) {
+            ThemeBackgroundImage(themeImage)
+        } else if (childMode && settings.backgroundMode != "color") {
             val uri = settings.backgroundUri
             if (settings.backgroundMode == "image" && !uri.isNullOrBlank()) FullBackground(uri)
             else Image(painterResource(R.drawable.kids_background), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -140,13 +158,22 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
                     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 5.dp), contentAlignment = Alignment.Center) {
                         val playSize = (maxWidth * .29f).coerceIn(60.dp, 100.dp)
                         val sideSize = (maxWidth * .19f).coerceIn(48.dp, 70.dp)
+                        val playHex = theme?.let { if (playing) it.pause else it.play }
+                        val downHex = theme?.volumeDown
+                        val upHex = theme?.volumeUp
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            RoundControl(Icons.Default.Remove, "Leiser", sideSize, if (colorful) Color(0xFFF1C40F) else Gray, Navy) { vm.adjustVolume(-.1f) }
-                            RoundControl(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "Pause" else "Wiedergabe", playSize, if (childMode) Red else Green, Color.White) {
+                            RoundControl(Icons.Default.Remove, "Leiser", sideSize,
+                                downHex?.let(::themeColor) ?: if (colorful) Color(0xFFF1C40F) else Gray,
+                                downHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: Navy) { vm.adjustVolume(-.1f) }
+                            RoundControl(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "Pause" else "Wiedergabe", playSize,
+                                playHex?.let(::themeColor) ?: if (childMode) Red else Green,
+                                playHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: Color.White) {
                                 if (!playing) notice?.onPlayAttempt(volume)
                                 vm.togglePlay()
                             }
-                            RoundControl(Icons.Default.Add, "Lauter", sideSize, if (colorful) Red else Gray, Navy) { vm.adjustVolume(.1f) }
+                            RoundControl(Icons.Default.Add, "Lauter", sideSize,
+                                upHex?.let(::themeColor) ?: if (colorful) Red else Gray,
+                                upHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: Navy) { vm.adjustVolume(.1f) }
                         }
                     }
                     LinearProgressIndicator(progress = { volumeLevel }, modifier = Modifier.fillMaxWidth(.84f).height(16.dp).clip(CircleShape)
@@ -154,11 +181,23 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
                     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
                         val size = minOf((maxWidth * .19f).coerceIn(48.dp, 68.dp), (maxWidth - 24.dp).coerceAtLeast(0.dp) / 4)
                         val iconColor = if (colorful) Color.White else Navy
+                        val previousHex = theme?.previous
+                        val rewindHex = theme?.rewind
+                        val forwardHex = theme?.forward
+                        val nextHex = theme?.next
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            RoundControl(Icons.Default.SkipPrevious, "Hörspiel von vorn", size, if (colorful) Color(0xFF1D719F) else Gray, iconColor, vm::restartPlaylist)
-                            RoundControl(Icons.Default.FastRewind, "30 Sekunden zurück", size, if (colorful) Color(0xFFB74E3A) else Gray, iconColor, vm::skipBack)
-                            RoundControl(Icons.Default.FastForward, "30 Sekunden vor", size, if (colorful) Color(0xFF834BA4) else Gray, iconColor, vm::skipForward)
-                            RoundControl(Icons.Default.SkipNext, "Nächstes Kapitel oder nächste Datei", size, if (colorful) Color(0xFF007E83) else Gray, iconColor, vm::nextFileOrCue)
+                            RoundControl(Icons.Default.SkipPrevious, "Hörspiel von vorn", size,
+                                previousHex?.let(::themeColor) ?: if (colorful) Color(0xFF1D719F) else Gray,
+                                previousHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: iconColor, vm::restartPlaylist)
+                            RoundControl(Icons.Default.FastRewind, "30 Sekunden zurück", size,
+                                rewindHex?.let(::themeColor) ?: if (colorful) Color(0xFFB74E3A) else Gray,
+                                rewindHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: iconColor, vm::skipBack)
+                            RoundControl(Icons.Default.FastForward, "30 Sekunden vor", size,
+                                forwardHex?.let(::themeColor) ?: if (colorful) Color(0xFF834BA4) else Gray,
+                                forwardHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: iconColor, vm::skipForward)
+                            RoundControl(Icons.Default.SkipNext, "Nächstes Kapitel oder nächste Datei", size,
+                                nextHex?.let(::themeColor) ?: if (colorful) Color(0xFF007E83) else Gray,
+                                nextHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: iconColor, vm::nextFileOrCue)
                         }
                     }
                 }
@@ -176,6 +215,20 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
             }
         }
     }
+}
+
+@Composable
+private fun ThemeBackgroundImage(base64: String) {
+    val image by produceState(initialValue = null as androidx.compose.ui.graphics.ImageBitmap?, key1 = base64) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = Base64.getDecoder().decode(base64)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    val bitmap = image
+    if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
 }
 
 @Composable
@@ -201,7 +254,7 @@ private fun remainingListeningSeconds(): Long? {
             val now = ZonedDateTime.now()
             val limit = rules.getInt("limit_${now.dayOfWeek.value}", 0)
             value = if (limit <= 0) null else {
-                val left = (limit * 60_000L - ledger.listenedMs(now)).coerceAtLeast(0L)
+                val left = (limit * 60_000L - ledger.listenedMs(now)).coerceAtLeast(0)
                 (left + 999L) / 1000L
             }
             delay(250)
@@ -257,9 +310,9 @@ private fun produceBatteryLevel(enabled: Boolean): State<Int?> {
         val manager = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         value = manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 1..100 }
         val receiver = object : BroadcastReceiver() {
-            override fun onReceive(c: Context, intent: Intent) {
-                val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-                val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+            override fun onReceive(context: Context, intent: Intent) {
+                val level = intent.getIntExtra(BatteryManager.BATTERY_LEVEL, -1)
+                val scale = intent.getIntExtra(BatteryManager.BATTERY_SCALE, -1)
                 if (level >= 0 && scale > 0) value = ((level * 100) / scale)
             }
         }
