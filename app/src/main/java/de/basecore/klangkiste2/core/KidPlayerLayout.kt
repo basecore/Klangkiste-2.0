@@ -14,12 +14,8 @@ internal enum class KidPlayerItem(val key: String, val isButton: Boolean = false
     VOLUME_LEVEL("volumeLevel"),
     TIMELINE("timeline"),
     AUDIOBOOK_TEXT("audiobookText"),
-    LIBRARY("library", true),
-    RANDOM("random", true),
-    SLEEP_TIMER("sleepTimer"),
-    LISTENING_TIMER("listeningTimer"),
-    BATTERY("battery"),
-    WIFI("wifi")
+    NAVIGATION("navigation", true),
+    STATUS("status")
 }
 
 internal enum class KidPlayerFont(val key: String, val label: String) {
