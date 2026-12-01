@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -530,7 +532,14 @@ internal fun KidThemeEditor(
                             .clip(RoundedCornerShape(16.dp))
                     ) {
                         BoxWithConstraints(Modifier.fillMaxSize()) {
-                            val previewScale = maxWidth / 1080.dp
+                            val previewScale = (maxWidth / 1080.dp).coerceIn(0.01f, 1f)
+                            val previewDensity = LocalDensity.current
+                            CompositionLocalProvider(
+                                LocalDensity provides Density(
+                                    density = previewDensity.density * previewScale,
+                                    fontScale = previewDensity.fontScale
+                                )
+                            ) {
                             Box(
                                 Modifier
                                     .fillMaxSize()
@@ -602,6 +611,7 @@ internal fun KidThemeEditor(
                                 contentDescription = "Hintergrund bearbeiten"
                             )
                         }
+                            }
                             }
                         }
                     }
@@ -703,7 +713,14 @@ internal fun KidThemeEditor(
                             }
                     ) {
                         BoxWithConstraints(Modifier.fillMaxSize()) {
-                            val previewScale = maxWidth / 1080.dp
+                            val previewScale = (maxWidth / 1080.dp).coerceIn(0.01f, 1f)
+                            val previewDensity = LocalDensity.current
+                            CompositionLocalProvider(
+                                LocalDensity provides Density(
+                                    density = previewDensity.density * previewScale,
+                                    fontScale = previewDensity.fontScale
+                                )
+                            ) {
                             Box(
                                 Modifier
                                     .fillMaxSize()
@@ -753,6 +770,7 @@ internal fun KidThemeEditor(
                                         contentDescription = "Schlaf-Hintergrund bearbeiten"
                                     )
                                 }
+                            }
                             }
                         }
                     }
