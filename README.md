@@ -26,7 +26,7 @@ Falls die Sprachausgabe später erweitert wird, kann diese Standardzuordnung ang
 ## APK herunterladen
 
 1. Öffne [GitHub Releases](https://github.com/basecore/Klangkiste-2.0/releases). Wähle die reguläre Veröffentlichung, sobald verfügbar, und lade die `.apk` unter **Assets** herunter. Ein Eintrag mit „Pre-release“ ist eine Vorschau. Die automatisch erzeugten Quellcode-Archive sind keine Installationsdateien.
-2. Die aktuelle Debug-Vorschau ist **v2.0.0-preview.7**. Sie enthält eigene Sprachansagen für Ruhezeit, aufgebrauchtes Hörzeitlimit und Gute Nacht. Die Ansage zur maximalen Lautstärke bleibt unverändert. Sobald das Pre-release veröffentlicht ist, steht hier der direkte APK-Download.
+2. Die aktuelle Debug-Vorschau ist [**v2.0.0-preview.8**](https://github.com/basecore/Klangkiste-2.0/releases/tag/v2.0.0-preview.8) mit dem neuen Kinderplayer-Design-Editor. Die APK `KlangKiste-2.0.0-preview.8-debug.apk` steht dort unter **Assets**. Frühere Vorschauen bleiben auf der Releases-Seite verfügbar.
 3. Öffne die APK auf dem Gerät. Erlaube bei Bedarf die Installation aus dieser Quelle nur der dafür verwendeten vertrauenswürdigen App.
 4. Vor dem Wechsel von einer Debug-Vorschau auf eine anders signierte APK: JSON exportieren und Audiodateien separat sichern. Bei abweichender Signatur ist kein direktes Update möglich. Eine Deinstallation löscht die App-Daten, auch intern kopierte Medien. Hinweise: [Datenmigration](docs/DATA-MIGRATION.md).
 
@@ -44,7 +44,7 @@ Voraussetzungen: Android 8.0 (API 26) oder neuer; Zielversion Android 15 (API 35
 
 | Bereich | Funktionen |
 | --- | --- |
-| Kinderplayer | Große, optional bunte Bedienelemente, optionale Bibliothek und Würfel-Taste, wählbarer Hintergrund mit Farbpalette, Schlafansicht, Hintergrundwiedergabe und Wiederaufnahme des Hörfortschritts. |
+| Kinderplayer | Große, optional bunte Bedienelemente, optionale Bibliothek und Würfel-Taste, wählbarer Hintergrund mit Farbpalette, Schlafansicht, Hintergrundwiedergabe und Wiederaufnahme des Hörfortschritts. Im Design-Editor lassen sich Tastenfarben und -formen, Schriftart, Textgröße und die Position der Elemente ändern. Die Designs „Prinzessin“ und „Ozean“ bringen eigene Hintergründe mit. |
 | Kinderbibliothek | Sammlungskacheln mit bis zu vier verschiedenen Covern und der Anzahl der Hörspiele. Eigene Übercover bleiben erhalten. Titel ohne Bereich bleiben sichtbar; „Alle Titel einzeln“ öffnet die flache Ansicht. |
 | NFC | Tags im Elternbereich einem Titel zuordnen und im Kindermodus zum Start ans Handy halten. Die Zuordnung liegt in der App; der Tag enthält nicht das Hörspiel. |
 | Bibliothek | Dateien und Ordner mit Vorschau importieren, suchen, Titel nach Alter filtern und mehrere Titel auswählen. Audiodateien können verknüpft oder in den App-Speicher kopiert werden. Wiedergabelisten und CUE-Sprungmarken werden unterstützt. |
@@ -103,6 +103,10 @@ Im Elternbereich zeigt die Speicherübersicht jetzt den internen Speicher und �
 
 Fehler im Kindermodus werden sofort angesagt und im Elternbereich sichtbar gemacht. Eine Ansage wird nicht unnötig wiederholt. Die Funktion ist mit [PR #19](https://github.com/basecore/Klangkiste-2.0/pull/19) in `main` übernommen.
 
+### Umgesetzt: Kinderplayer-Design-Editor
+
+Der Editor unter **Elternbereich → Einstellungen → Kinderplayer-Design** zeigt eine Vorschau im Format des eigenen Displays, die dieselbe Oberfläche nutzt wie der echte Kindermodus. Tasten und Elemente werden in der Vorschau angetippt, um Farbe und Form zu ändern. Im Modus „Elemente ziehen statt antippen“ lassen sich Elemente verschieben, optional mit 5-%-Raster. Bibliothek und Würfel sowie Sleep-Timer, Hörzeit-Timer, Akku und WLAN bewegen sich als Gruppe. Dazu kommen eine eigene Schlaf-Vorschau und eigene Hintergründe für die Designs Prinzessin und Ozean. Die Funktion ist mit [PR #33](https://github.com/basecore/Klangkiste-2.0/pull/33) in `main` übernommen und für **v2.0.0-preview.8** vorgesehen.
+
 Die folgenden Ideen sind noch nicht umgesetzt. Reihenfolge und Machbarkeit sind offen; externe Integrationen hängen von kompatibler Hardware, verfügbaren Schnittstellen und den jeweiligen Nutzungsbedingungen ab.
 
 ### Wiedergabe, NFC und Erweiterungen
@@ -112,7 +116,7 @@ Die folgenden Ideen sind noch nicht umgesetzt. Reihenfolge und Machbarkeit sind 
 
 ### Oberfläche und Personalisierung
 
-- **Eigene und importierbare Designs:** Tastenfarben und Hintergrund kombinieren und als Theme speichern. Denkbar sind ein Prinzessinnen-Design in Pink, Lila und Rosa oder ein blaues Design mit passendem Hintergrund. Community-Themes sollen sich separat erstellen und importieren lassen; geschützte Bilder nur bei geklärten Bildrechten.
+- **Community-Designs:** Designs lassen sich bereits als JSON importieren und exportieren. Offen ist eine Sammlung für Community-Themes, die sich separat erstellen und teilen lassen; geschützte Bilder nur bei geklärten Bildrechten.
 - **Optionale CoverFlow-Ansicht:** Wie beim früheren iPod horizontal durch große Hörspielcover blättern, zusätzlich zur bestehenden Bibliotheksansicht.
 
 ### Fernverwaltung

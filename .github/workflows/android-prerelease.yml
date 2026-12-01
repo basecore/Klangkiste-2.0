@@ -1,0 +1,68 @@
+name: Android Pre-release
+on:
+  workflow_dispatch:
+    inputs:
+      preview:
+        description: 'Preview-Nummer, z. B. 8 für v2.0.0-preview.8'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: android-prerelease
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PREVIEW: ${{ inputs.preview }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare names and checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PREVIEW" =~ ^[0-9]+$ ]] || { echo "::error::Preview muss eine Zahl sein."; exit 1; }
+          tag="v2.0.0-preview.$PREVIEW"
+          notes="docs/RELEASE-NOTES-v2.0.0-preview.$PREVIEW.md"
+          test -f "$notes" || { echo "::error::$notes fehlt."; exit 1; }
+          if [[ -n "$(git ls-remote --tags origin "refs/tags/$tag")" ]]; then
+            echo "::error::Tag $tag existiert bereits; wird nicht ersetzt."
+            exit 1
+          fi
+          {
+            echo "RELEASE_TAG=$tag"
+            echo "APK_NAME=KlangKiste-2.0.0-preview.$PREVIEW-debug.apk"
+            echo "NOTES=$notes"
+            echo "TITLE=$(head -n 1 "$notes" | sed 's/^# //')"
+          } >> "$GITHUB_ENV"
+      - name: Download debug APK built for this commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          run_id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow android-debug.yml --branch main --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          if [[ -z "$run_id" || "$run_id" == "null" ]]; then
+            echo "::error::Kein erfolgreicher Android-Debug-APK-Lauf für $GITHUB_SHA gefunden."
+            exit 1
+          fi
+          echo "Verwendeter Lauf: $run_id"
+          gh run download "$run_id" --repo "$GITHUB_REPOSITORY" --name KlangKiste-2.0-debug-apk --dir apk-input
+          test -s apk-input/app-debug.apk
+          mkdir release-output
+          cp apk-input/app-debug.apk "release-output/$APK_NAME"
+          (cd release-output && sha256sum "$APK_NAME" > "$APK_NAME.sha256")
+      - name: Publish GitHub pre-release
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd release-output && sha256sum -c "$APK_NAME.sha256")
+          gh release create "$RELEASE_TAG" "release-output/$APK_NAME" "release-output/$APK_NAME.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TITLE" --notes-file "$NOTES" --prerelease --latest=false
