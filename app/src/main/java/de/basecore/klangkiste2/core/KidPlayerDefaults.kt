@@ -1,13 +1,13 @@
 package de.basecore.klangkiste2.core
 
-/** Standardpositionen in Tausendstel des freien Verschiebewegs (siehe KidPlayerPosition). */
+/** Standardpositionen in Tausendstel des freien Verschiebewegs. */
 internal val DefaultKidPositions: Map<KidPlayerItem, KidPlayerPosition> = mapOf(
     KidPlayerItem.LIBRARY to KidPlayerPosition(0, 0),
     KidPlayerItem.RANDOM to KidPlayerPosition(206, 0),
-    KidPlayerItem.BATTERY to KidPlayerPosition(564, 0),
-    KidPlayerItem.WIFI to KidPlayerPosition(714, 0),
     KidPlayerItem.SLEEP_TIMER to KidPlayerPosition(0, 103),
-    KidPlayerItem.LISTENING_TIMER to KidPlayerPosition(455, 103),
+    KidPlayerItem.LISTENING_TIMER to KidPlayerPosition(260, 103),
+    KidPlayerItem.BATTERY to KidPlayerPosition(620, 103),
+    KidPlayerItem.WIFI to KidPlayerPosition(790, 103),
     KidPlayerItem.AUDIOBOOK_TEXT to KidPlayerPosition(500, 177),
     KidPlayerItem.COVER to KidPlayerPosition(500, 345),
     KidPlayerItem.VOLUME_DOWN to KidPlayerPosition(177, 612),

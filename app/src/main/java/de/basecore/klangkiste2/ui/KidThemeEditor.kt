@@ -35,6 +35,7 @@ import androidx.compose.ui.window.DialogProperties
 import de.basecore.klangkiste2.core.KidButtonShape
 import de.basecore.klangkiste2.core.KidPlayerFont
 import de.basecore.klangkiste2.core.KidPlayerItem
+import de.basecore.klangkiste2.core.KidPlayerPosition
 import de.basecore.klangkiste2.core.KidPlayerStyle
 import de.basecore.klangkiste2.core.KidTheme
 import de.basecore.klangkiste2.core.MAX_KID_TEXT_PERCENT
@@ -53,18 +54,20 @@ import kotlinx.coroutines.withContext
 private const val MaxThemeBytes = 512 * 1024
 private const val MaxImageBytes = 288 * 1024
 private const val MaxSourceImageBytes = 10 * 1024 * 1024
-private val buttonKeys = listOf("play", "pause", "volumeUp", "volumeDown", "previous", "rewind", "forward", "next")
-private val buttonRows = listOf(
-    Triple("play", "Wiedergabe", Icons.Default.PlayArrow),
-    Triple("pause", "Pause", Icons.Default.Pause),
-    Triple("volumeUp", "Lauter", Icons.Default.Add),
-    Triple("volumeDown", "Leiser", Icons.Default.Remove),
-    Triple("previous", "Zum Anfang", Icons.Default.SkipPrevious),
-    Triple("rewind", "30 s zurück", Icons.Default.FastRewind),
-    Triple("forward", "30 s vor", Icons.Default.FastForward),
-    Triple("next", "Weiter", Icons.Default.SkipNext)
+
+private val buttonKeys = listOf(
+    "play",
+    "pause",
+    "volumeUp",
+    "volumeDown",
+    "previous",
+    "rewind",
+    "forward",
+    "next"
 )
+
 private val rgb = Regex("#[0-9a-fA-F]{6}")
+
 private val palette = listOf(
     "#FFFFFF", "#F8FAFC", "#E2E8F0", "#94A3B8", "#475569", "#1E293B", "#000000",
     "#FEE2E2", "#FCA5A5", "#EF4444", "#B91C1C", "#7F1D1D",
@@ -81,6 +84,7 @@ private val palette = listOf(
 private fun InputStream.readLimited(limit: Int): ByteArray {
     val out = ByteArrayOutputStream()
     val buffer = ByteArray(8192)
+
     while (true) {
         val count = read(buffer, 0, minOf(buffer.size, limit - out.size() + 1))
         if (count < 0) return out.toByteArray()
@@ -90,29 +94,52 @@ private fun InputStream.readLimited(limit: Int): ByteArray {
 }
 
 internal fun decodeThemeBitmap(bytes: ByteArray): android.graphics.Bitmap {
-    require(bytes.size in 1..MaxImageBytes) { "Das Bild ist leer oder größer als 288 KiB." }
+    require(bytes.size in 1..MaxImageBytes) {
+        "Das Bild ist leer oder größer als 288 KiB."
+    }
+
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    require(bounds.outMimeType in setOf("image/png", "image/jpeg")) { "Nur PNG- und JPEG-Bilder werden unterstützt." }
-    require(bounds.outWidth in 1..1600 && bounds.outHeight in 1..1600) { "Das Bild darf höchstens 1600 × 1600 Pixel groß sein." }
-    return requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size)) { "Das Bild kann nicht gelesen werden." }
+
+    require(bounds.outMimeType in setOf("image/png", "image/jpeg")) {
+        "Nur PNG- und JPEG-Bilder werden unterstützt."
+    }
+    require(bounds.outWidth in 1..1600 && bounds.outHeight in 1..1600) {
+        "Das Bild darf höchstens 1600 × 1600 Pixel groß sein."
+    }
+
+    return requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size)) {
+        "Das Bild kann nicht gelesen werden."
+    }
 }
 
 private fun prepareImage(bytes: ByteArray): String {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    require(bounds.outMimeType in setOf("image/png", "image/jpeg")) { "Nur PNG- und JPEG-Bilder werden unterstützt." }
-    require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Das Bild kann nicht gelesen werden." }
+
+    require(bounds.outMimeType in setOf("image/png", "image/jpeg")) {
+        "Nur PNG- und JPEG-Bilder werden unterstützt."
+    }
+    require(bounds.outWidth > 0 && bounds.outHeight > 0) {
+        "Das Bild kann nicht gelesen werden."
+    }
+
     var sample = 1
-    while (bounds.outWidth / (sample * 2) >= 1 && bounds.outHeight / (sample * 2) >= 1 &&
+    while (
+        bounds.outWidth / (sample * 2) >= 1 &&
+        bounds.outHeight / (sample * 2) >= 1 &&
         (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600)
-    ) sample *= 2
+    ) {
+        sample *= 2
+    }
+
     val decoded = BitmapFactory.decodeByteArray(
         bytes,
         0,
         bytes.size,
         BitmapFactory.Options().apply { inSampleSize = sample }
     ) ?: error("Das Bild kann nicht gelesen werden.")
+
     val scaled = if (decoded.width > 1600 || decoded.height > 1600) {
         val scale = minOf(1600f / decoded.width, 1600f / decoded.height)
         Bitmap.createScaledBitmap(
@@ -121,16 +148,24 @@ private fun prepareImage(bytes: ByteArray): String {
             (decoded.height * scale).toInt().coerceAtLeast(1),
             true
         )
-    } else decoded
+    } else {
+        decoded
+    }
+
     var quality = 90
     var encoded: ByteArray
+
     do {
         val stream = ByteArrayOutputStream()
         scaled.compress(Bitmap.CompressFormat.JPEG, quality, stream)
         encoded = stream.toByteArray()
         quality -= 10
     } while (encoded.size > MaxImageBytes && quality >= 40)
-    if (encoded.size > MaxImageBytes) error("Das Bild konnte nicht auf 288 KiB verkleinert werden.")
+
+    if (encoded.size > MaxImageBytes) {
+        error("Das Bild konnte nicht auf 288 KiB verkleinert werden.")
+    }
+
     return Base64.getEncoder().encodeToString(encoded)
 }
 
@@ -140,50 +175,90 @@ private fun JsonReader.readString(): String {
 }
 
 internal fun readThemeDocument(input: InputStream): KidTheme {
-    val json = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(input.readLimited(MaxThemeBytes))).toString()
+    val json = Charsets.UTF_8.newDecoder()
+        .decode(ByteBuffer.wrap(input.readLimited(MaxThemeBytes)))
+        .toString()
+
     JsonReader(json.reader()).use { reader ->
         val seen = mutableSetOf<String>()
         reader.beginObject()
+
         while (reader.hasNext()) {
             val key = reader.nextName()
             require(seen.add(key)) { "Doppeltes Feld: $key" }
+
             when (key) {
-                "format", "name", "background", "sleepBackground", "backgroundImageBase64", "sleepBackgroundImageBase64",
-                "backgroundMode", "sleepBackgroundMode" -> reader.readString()
+                "format",
+                "name",
+                "background",
+                "sleepBackground",
+                "backgroundImageBase64",
+                "sleepBackgroundImageBase64",
+                "backgroundMode",
+                "sleepBackgroundMode" -> reader.readString()
+
                 "version" -> {
-                    require(reader.peek() == JsonToken.NUMBER && reader.nextString() == "1") { "Nicht unterstützte Theme-Version." }
+                    require(
+                        reader.peek() == JsonToken.NUMBER &&
+                            reader.nextString() == "1"
+                    ) { "Nicht unterstützte Theme-Version." }
                 }
+
                 "playerStyle" -> {
-                    require(reader.peek() == JsonToken.BEGIN_OBJECT) { "Ungültige Kinderplayer-Einstellungen." }
+                    require(reader.peek() == JsonToken.BEGIN_OBJECT) {
+                        "Ungültige Kinderplayer-Einstellungen."
+                    }
                     reader.skipValue()
                 }
+
                 "buttons" -> {
                     val buttons = mutableSetOf<String>()
                     reader.beginObject()
+
                     while (reader.hasNext()) {
                         val button = reader.nextName()
-                        require(button in buttonKeys && buttons.add(button)) { "Unbekannte oder doppelte Taste." }
+                        require(button in buttonKeys && buttons.add(button)) {
+                            "Unbekannte oder doppelte Taste."
+                        }
                         reader.readString()
                     }
+
                     reader.endObject()
-                    require(buttons.size == buttonKeys.size) { "Tastenfarben fehlen." }
+                    require(buttons.size == buttonKeys.size) {
+                        "Tastenfarben fehlen."
+                    }
                 }
+
                 else -> error("Unbekanntes Theme-Feld: $key")
             }
         }
+
         reader.endObject()
-        require(reader.peek() == JsonToken.END_DOCUMENT) { "Unerwartete Daten nach dem Theme." }
+        require(reader.peek() == JsonToken.END_DOCUMENT) {
+            "Unerwartete Daten nach dem Theme."
+        }
     }
+
     val theme = ThemeCodec.parse(json).getOrThrow()
-    theme.backgroundImageBase64?.let { decodeThemeBitmap(Base64.getDecoder().decode(it)).recycle() }
-    theme.sleepBackgroundImageBase64?.let { decodeThemeBitmap(Base64.getDecoder().decode(it)).recycle() }
+
+    theme.backgroundImageBase64?.let {
+        decodeThemeBitmap(Base64.getDecoder().decode(it)).recycle()
+    }
+    theme.sleepBackgroundImageBase64?.let {
+        decodeThemeBitmap(Base64.getDecoder().decode(it)).recycle()
+    }
+
     return theme
 }
 
-internal fun themeIconColor(background: Color): Color = if (background.luminance() >= .179f) Color.Black else Color.White
+internal fun themeIconColor(background: Color): Color =
+    if (background.luminance() >= .179f) Color.Black else Color.White
 
 private fun slotsOf(item: KidPlayerItem): List<Pair<String, String>> = when (item) {
-    KidPlayerItem.PLAYBACK -> listOf("play" to "Wiedergabe", "pause" to "Pause")
+    KidPlayerItem.PLAYBACK -> listOf(
+        "play" to "Wiedergabe",
+        "pause" to "Pause"
+    )
     KidPlayerItem.VOLUME_DOWN -> listOf("volumeDown" to "Leiser")
     KidPlayerItem.VOLUME_UP -> listOf("volumeUp" to "Lauter")
     KidPlayerItem.PREVIOUS -> listOf("previous" to "Zum Anfang")
@@ -237,276 +312,848 @@ private fun KidTheme.withColor(slot: String, hex: String): KidTheme = when (slot
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onDismiss: () -> Unit) {
+internal fun KidThemeEditor(
+    active: KidTheme?,
+    onApply: (KidTheme?) -> Unit,
+    onDismiss: () -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var draft by remember { mutableStateOf(active ?: ThemeCodec.parse(ThemeCodec.PRINCESS_JSON).getOrThrow()) }
+
+    var draft by remember {
+        mutableStateOf(
+            active ?: ThemeCodec.parse(ThemeCodec.PRINCESS_JSON).getOrThrow()
+        )
+    }
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var arranging by remember { mutableStateOf(false) }
     var editItem by remember { mutableStateOf<KidPlayerItem?>(null) }
     var editBackground by remember { mutableStateOf(false) }
+    var editSleepBackground by remember { mutableStateOf(false) }
+
     val style = remember(draft.playerStyleJson) { draft.playerStyle }
-    val colors = listOf(draft.play, draft.pause, draft.volumeUp, draft.volumeDown, draft.previous, draft.rewind, draft.forward, draft.next)
-    val valid = draft.name.isNotBlank() && colors.all(rgb::matches) &&
+    val colors = listOf(
+        draft.play,
+        draft.pause,
+        draft.volumeUp,
+        draft.volumeDown,
+        draft.previous,
+        draft.rewind,
+        draft.forward,
+        draft.next
+    )
+
+    val valid = draft.name.isNotBlank() &&
+        colors.all(rgb::matches) &&
         (draft.backgroundMode != "color" || rgb.matches(draft.background)) &&
         (draft.sleepBackgroundMode != "color" || rgb.matches(draft.sleepBackground)) &&
         (draft.backgroundMode != "image" || draft.backgroundImageBase64 != null) &&
         (draft.sleepBackgroundMode != "image" || draft.sleepBackgroundImageBase64 != null)
-    val sleepBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, draft.sleepBackgroundImageBase64) {
+
+    val sleepBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+        initialValue = null,
+        key1 = draft.sleepBackgroundImageBase64
+    ) {
         value = null
         val image = draft.sleepBackgroundImageBase64 ?: return@produceState
         value = withContext(Dispatchers.IO) {
-            runCatching { decodeThemeBitmap(Base64.getDecoder().decode(image)).asImageBitmap() }.getOrNull()
+            runCatching {
+                decodeThemeBitmap(Base64.getDecoder().decode(image)).asImageBitmap()
+            }.getOrNull()
         }
     }
+
+    val sleepTextColor = if (draft.sleepBackgroundMode == "color") {
+        themeIconColor(previewColor(draft.sleepBackground))
+    } else {
+        Color.White
+    }
+
     fun updateStyle(change: (KidPlayerStyle) -> KidPlayerStyle) {
         draft = draft.withPlayerStyle(change(draft.playerStyle))
     }
+
     fun work(block: suspend () -> Unit) {
         busy = true
         message = null
         scope.launch {
-            try { block() }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) {
-                message = "Datei konnte nicht verarbeitet werden: ${error.message ?: error::class.simpleName}. Das aktive Design bleibt unverändert."
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                message =
+                    "Datei konnte nicht verarbeitet werden: " +
+                        "${error.message ?: error::class.simpleName}. " +
+                        "Das aktive Design bleibt unverändert."
+            } finally {
+                busy = false
             }
-            finally { busy = false }
         }
     }
+
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) work {
-            draft = withContext(Dispatchers.IO) { checkNotNull(context.contentResolver.openInputStream(uri)).use(::readThemeDocument) }
-            message = "Import geprüft. Mit „Anwenden“ wird das Design aktiviert."
-        }
-    }
-    val backgroundImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) work {
-            val image = withContext(Dispatchers.IO) {
-                val bytes = checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readLimited(MaxSourceImageBytes) }
-                prepareImage(bytes)
-            }
-            draft = draft.copy(backgroundImageBase64 = image, backgroundMode = "image")
-        }
-    }
-    val sleepImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) work {
-            val image = withContext(Dispatchers.IO) {
-                val bytes = checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readLimited(MaxSourceImageBytes) }
-                prepareImage(bytes)
-            }
-            draft = draft.copy(sleepBackgroundImageBase64 = image, sleepBackgroundMode = "image")
-        }
-    }
-    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null && valid) work {
-            val json = ThemeCodec.serialize(draft.copy(name = draft.name.trim()))
-            withContext(Dispatchers.IO) {
-                checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(json.toByteArray(Charsets.UTF_8)) }
-            }
-            message = "Design exportiert."
-        }
-    }
-    Dialog(onDismissRequest = { if (!busy) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(.94f).widthIn(max = 560.dp).fillMaxHeight(.92f), shape = RoundedCornerShape(20.dp)) {
-            Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Kinderplayer-Design", style = MaterialTheme.typography.titleLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(enabled = !busy, onClick = { draft = ThemeCodec.parse(ThemeCodec.PRINCESS_JSON).getOrThrow(); message = null }) { Text("Prinzessin") }
-                    OutlinedButton(enabled = !busy, onClick = { draft = ThemeCodec.parse(ThemeCodec.OCEAN_JSON).getOrThrow(); message = null }) { Text("Ozean") }
+        if (uri != null) {
+            work {
+                draft = withContext(Dispatchers.IO) {
+                    checkNotNull(context.contentResolver.openInputStream(uri))
+                        .use(::readThemeDocument)
                 }
-                Text("Vorschau Kinderplayer", style = MaterialTheme.typography.titleMedium)
+                message = "Import geprüft. Mit „Anwenden“ wird das Design aktiviert."
+            }
+        }
+    }
+
+    val backgroundImagePicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                work {
+                    val image = withContext(Dispatchers.IO) {
+                        val bytes = checkNotNull(context.contentResolver.openInputStream(uri))
+                            .use { it.readLimited(MaxSourceImageBytes) }
+                        prepareImage(bytes)
+                    }
+                    draft = draft.copy(
+                        backgroundImageBase64 = image,
+                        backgroundMode = "image"
+                    )
+                }
+            }
+        }
+
+    val sleepImagePicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                work {
+                    val image = withContext(Dispatchers.IO) {
+                        val bytes = checkNotNull(context.contentResolver.openInputStream(uri))
+                            .use { it.readLimited(MaxSourceImageBytes) }
+                        prepareImage(bytes)
+                    }
+                    draft = draft.copy(
+                        sleepBackgroundImageBase64 = image,
+                        sleepBackgroundMode = "image"
+                    )
+                }
+            }
+        }
+
+    val save =
+        rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            if (uri != null && valid) {
+                work {
+                    val json = ThemeCodec.serialize(draft.copy(name = draft.name.trim()))
+                    withContext(Dispatchers.IO) {
+                        checkNotNull(context.contentResolver.openOutputStream(uri, "wt"))
+                            .use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                    }
+                    message = "Design exportiert."
+                }
+            }
+        }
+
+    Dialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            Modifier
+                .fillMaxWidth(.94f)
+                .widthIn(max = 560.dp)
+                .fillMaxHeight(.92f),
+            shape = RoundedCornerShape(20.dp)
+        ) {
+            Column(
+                Modifier
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
-                    if (arranging) "Anordnen: Elemente mit dem Finger verschieben." else "Tippe auf eine Taste oder ein Element, um es zu bearbeiten. Ein Tipp auf den Hintergrund oder den Stift ändert den Hintergrund.",
+                    "Kinderplayer-Design",
+                    style = MaterialTheme.typography.titleLarge
+                )
+
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = {
+                            draft = ThemeCodec.parse(ThemeCodec.PRINCESS_JSON).getOrThrow()
+                            message = null
+                        }
+                    ) {
+                        Text("Prinzessin")
+                    }
+
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = {
+                            draft = ThemeCodec.parse(ThemeCodec.OCEAN_JSON).getOrThrow()
+                            message = null
+                        }
+                    ) {
+                        Text("Ozean")
+                    }
+                }
+
+                Text(
+                    "Vorschau Kinderplayer",
+                    style = MaterialTheme.typography.titleMedium
+                )
+
+                Text(
+                    if (arranging) {
+                        "Anordnen: Bibliothek und Würfel sowie Sleep-Timer, Hörzeit-Timer, Akku und WLAN werden gemeinsam verschoben. Alle anderen Elemente werden einzeln verschoben."
+                    } else {
+                        "Tippe auf eine Taste oder ein Element, um Farbe und Form zu bearbeiten. Tippe auf den Hintergrund oder den Stift, um den Hintergrund zu ändern."
+                    },
                     style = MaterialTheme.typography.bodySmall
                 )
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Box(Modifier.widthIn(max = 300.dp).fillMaxWidth().aspectRatio(9f / 16f).clip(RoundedCornerShape(16.dp))) {
-                        KidThemeBackground(draft, Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { editBackground = true } })
+
+                Box(
+                    Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        Modifier
+                            .widthIn(max = 300.dp)
+                            .fillMaxWidth()
+                            .aspectRatio(9f / 16f)
+                            .clip(RoundedCornerShape(16.dp))
+                    ) {
+                        KidThemeBackground(
+                            draft,
+                            Modifier
+                                .matchParentSize()
+                                .pointerInput(Unit) {
+                                    detectTapGestures { editBackground = true }
+                                }
+                        )
+
                         KidPlayerSurface(
-                            draft, KidPreviewState, KidPlayerActions(), { KidPreviewCover(it) }, Modifier.fillMaxSize(),
+                            draft,
+                            KidPreviewState,
+                            KidPlayerActions(),
+                            { KidPreviewCover(it) },
+                            Modifier.fillMaxSize(),
                             hooks = KidEditorHooks(
                                 arranging = arranging,
                                 onSelect = { item -> editItem = item },
-                                onMove = { item, position -> updateStyle { s -> s.copy(positions = s.positions + (item to position)) } }
+                                onMove = { item, position ->
+                                    updateStyle { current ->
+                                        current.copy(
+                                            positions = current.positions +
+                                                (item to position)
+                                        )
+                                    }
+                                },
+                                onMoveGroup = { starts, deltaX, deltaY, travel, snap ->
+                                    updateStyle { current ->
+                                        val updated = starts.entries.fold(
+                                            current.positions
+                                        ) { positions, entry ->
+                                            val member = entry.key
+                                            val memberTravel = travel[member]
+
+                                            if (memberTravel == null) {
+                                                positions
+                                            } else {
+                                                val moved =
+                                                    KidPlayerPosition.fromOffsetPx(
+                                                        entry.value.first + deltaX,
+                                                        entry.value.second + deltaY,
+                                                        memberTravel[0],
+                                                        memberTravel[1],
+                                                        snap
+                                                    )
+                                                positions + (member to moved)
+                                            }
+                                        }
+
+                                        current.copy(positions = updated)
+                                    }
+                                }
                             )
                         )
-                        FilledTonalIconButton(onClick = { editBackground = true }, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(36.dp)) {
-                            Icon(Icons.Default.Edit, contentDescription = "Hintergrund bearbeiten")
+
+                        FilledTonalIconButton(
+                            onClick = { editBackground = true },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(6.dp)
+                                .size(36.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = "Hintergrund bearbeiten"
+                            )
                         }
                     }
                 }
-                Text("Anordnen", style = MaterialTheme.typography.titleMedium)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+
+                Text(
+                    "Anordnen",
+                    style = MaterialTheme.typography.titleMedium
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Switch(arranging, { arranging = it })
                     Text("Elemente ziehen statt antippen")
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Switch(style.snapToGrid, { value -> updateStyle { s -> s.copy(snapToGrid = value) } })
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Switch(
+                        style.snapToGrid,
+                        { value ->
+                            updateStyle { current ->
+                                current.copy(snapToGrid = value)
+                            }
+                        }
+                    )
                     Text("Am Raster einrasten (5 %)")
                 }
-                OutlinedButton(enabled = !busy, onClick = { updateStyle { s -> s.resetPositions() } }) { Text("Anordnung zurücksetzen") }
-                Text("Schrift", style = MaterialTheme.typography.titleMedium)
+
+                OutlinedButton(
+                    enabled = !busy,
+                    onClick = {
+                        updateStyle { current -> current.resetPositions() }
+                    }
+                ) {
+                    Text("Anordnung zurücksetzen")
+                }
+
+                Text(
+                    "Schrift",
+                    style = MaterialTheme.typography.titleMedium
+                )
                 TextControls(style) { change -> updateStyle(change) }
-                Text("Tastenform", style = MaterialTheme.typography.titleMedium)
+
+                Text(
+                    "Tastenform",
+                    style = MaterialTheme.typography.titleMedium
+                )
+
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     KidButtonShape.entries.forEach { shape ->
-                        FilterChip(style.defaultButtonShape == shape, { updateStyle { s -> s.copy(defaultButtonShape = shape) } }, { Text(shape.label) })
+                        FilterChip(
+                            selected = style.defaultButtonShape == shape,
+                            onClick = {
+                                updateStyle { current ->
+                                    current.copy(defaultButtonShape = shape)
+                                }
+                            },
+                            label = { Text(shape.label) }
+                        )
                     }
                 }
-                Text("Einzelne Tasten lassen sich in der Vorschau antippen und dort abweichend formen.", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(draft.name, { draft = draft.copy(name = it.take(40)) }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true, label = { Text("Designname") })
-                Text("Tastenfarben", style = MaterialTheme.typography.titleMedium)
-                buttonRows.forEach { row ->
-                    ThemeColorField(row.second, draft.colorOf(row.first), busy, row.third) { hex -> draft = draft.withColor(row.first, hex) }
+
+                Text(
+                    "Einzelne Tasten lassen sich in der Vorschau antippen und dort abweichend formen.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+
+                OutlinedTextField(
+                    draft.name,
+                    { draft = draft.copy(name = it.take(40)) },
+                    Modifier.fillMaxWidth(),
+                    enabled = !busy,
+                    singleLine = true,
+                    label = { Text("Designname") }
+                )
+
+                Text(
+                    "Vorschau Schlaf",
+                    style = MaterialTheme.typography.titleMedium
+                )
+
+                Box(
+                    Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        Modifier
+                            .widthIn(max = 300.dp)
+                            .fillMaxWidth()
+                            .aspectRatio(9f / 16f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .pointerInput(Unit) {
+                                detectTapGestures { editSleepBackground = true }
+                            }
+                    ) {
+                        if (
+                            draft.sleepBackgroundMode == "image" &&
+                            draft.sleepBackgroundImageBase64 != null
+                        ) {
+                            val bitmap = sleepBitmap
+                            if (bitmap != null) {
+                                Image(
+                                    bitmap,
+                                    null,
+                                    Modifier.matchParentSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                            }
+                        } else {
+                            Box(
+                                Modifier
+                                    .matchParentSize()
+                                    .background(
+                                        previewColor(draft.sleepBackground)
+                                    )
+                            )
+                        }
+
+                        Text(
+                            "Schlafenszeit …",
+                            Modifier.align(Alignment.Center),
+                            color = sleepTextColor
+                        )
+                    }
                 }
-                Text("Vorschau Schlaf", style = MaterialTheme.typography.titleMedium)
-                Box(Modifier.fillMaxWidth().height(80.dp).clip(RoundedCornerShape(12.dp)).background(previewBackground(draft.sleepBackgroundMode, draft.sleepBackground))) {
-                    sleepBitmap?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
-                    Text("Schlafenszeit …", Modifier.align(Alignment.Center), color = themeIconColor(previewColor(draft.sleepBackground)))
-                }
-                ThemeColorField("Schlaf-Hintergrund", draft.sleepBackground, busy, null) { draft = draft.copy(sleepBackground = it, sleepBackgroundMode = if (draft.sleepBackgroundMode == "image") "image" else "color") }
+
+                Text(
+                    "Tippe auf die Schlaf-Vorschau, um Farbe oder Bild zu ändern.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+
+                Text(
+                    "Bilder: PNG oder JPEG, bis 288 KiB und 1600 × 1600 Pixel.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(enabled = !busy, onClick = { sleepImagePicker.launch(arrayOf("image/png", "image/jpeg")) }) { Text("Schlaf-Bild wählen") }
-                    if (draft.sleepBackgroundImageBase64 != null) TextButton(enabled = !busy, onClick = { draft = draft.copy(sleepBackgroundImageBase64 = null, sleepBackgroundMode = "color") }) { Text("Bild entfernen") }
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = {
+                            open.launch(
+                                arrayOf(
+                                    "application/json",
+                                    "application/octet-stream",
+                                    "text/plain"
+                                )
+                            )
+                        }
+                    ) {
+                        Text("Importieren")
+                    }
+
+                    OutlinedButton(
+                        enabled = valid && !busy,
+                        onClick = { save.launch("klangkiste-theme.json") }
+                    ) {
+                        Text("Entwurf exportieren")
+                    }
                 }
-                Text("Bilder: PNG oder JPEG, bis 288 KiB und 1600 × 1600 Pixel.", style = MaterialTheme.typography.bodySmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(enabled = !busy, onClick = { open.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text("Importieren") }
-                    OutlinedButton(enabled = valid && !busy, onClick = { save.launch("klangkiste-theme.json") }) { Text("Entwurf exportieren") }
+
+                if (busy) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                message?.let { Text(it) }
+
+                message?.let {
+                    Text(it)
+                }
+
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = valid && !busy, onClick = { onApply(draft.copy(name = draft.name.trim())); onDismiss() }) { Text("Anwenden") }
-                    TextButton(enabled = !busy, onClick = { onApply(null); onDismiss() }) { Text("Standard wiederherstellen") }
-                    TextButton(enabled = !busy, onClick = onDismiss) { Text("Abbrechen") }
+                    Button(
+                        enabled = valid && !busy,
+                        onClick = {
+                            onApply(draft.copy(name = draft.name.trim()))
+                            onDismiss()
+                        }
+                    ) {
+                        Text("Anwenden")
+                    }
+
+                    TextButton(
+                        enabled = !busy,
+                        onClick = {
+                            onApply(null)
+                            onDismiss()
+                        }
+                    ) {
+                        Text("Standard wiederherstellen")
+                    }
+
+                    TextButton(
+                        enabled = !busy,
+                        onClick = onDismiss
+                    ) {
+                        Text("Abbrechen")
+                    }
                 }
             }
         }
     }
+
     if (editBackground) {
         AlertDialog(
             onDismissRequest = { editBackground = false },
             title = { Text("Hintergrund") },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(draft.backgroundMode == "original", { draft = draft.copy(backgroundMode = "original") }, { Text("Original") })
-                        FilterChip(draft.backgroundMode == "color", { draft = draft.copy(backgroundMode = "color") }, { Text("Farbe") })
-                        FilterChip(draft.backgroundMode == "image", {
-                            if (draft.backgroundImageBase64 != null) draft = draft.copy(backgroundMode = "image")
-                            else backgroundImagePicker.launch(arrayOf("image/png", "image/jpeg"))
-                        }, { Text("Bild") })
+                        FilterChip(
+                            selected = draft.backgroundMode == "original",
+                            onClick = {
+                                draft = draft.copy(backgroundMode = "original")
+                            },
+                            label = { Text("Original") }
+                        )
+
+                        FilterChip(
+                            selected = draft.backgroundMode == "color",
+                            onClick = {
+                                draft = draft.copy(backgroundMode = "color")
+                            },
+                            label = { Text("Farbe") }
+                        )
+
+                        FilterChip(
+                            selected = draft.backgroundMode == "image",
+                            onClick = {
+                                if (draft.backgroundImageBase64 != null) {
+                                    draft = draft.copy(backgroundMode = "image")
+                                } else {
+                                    backgroundImagePicker.launch(
+                                        arrayOf("image/png", "image/jpeg")
+                                    )
+                                }
+                            },
+                            label = { Text("Bild") }
+                        )
                     }
-                    if (draft.backgroundMode == "color") ColorPalette(draft.background) { hex -> draft = draft.copy(background = hex) }
-                    if (draft.backgroundMode == "image" || draft.backgroundImageBase64 != null) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(enabled = !busy, onClick = { backgroundImagePicker.launch(arrayOf("image/png", "image/jpeg")) }) { Text("Bild wählen") }
-                            if (draft.backgroundImageBase64 != null) TextButton(enabled = !busy, onClick = {
-                                draft = draft.copy(backgroundImageBase64 = null, backgroundMode = if (draft.backgroundMode == "image") "color" else draft.backgroundMode)
-                            }) { Text("Bild entfernen") }
+
+                    if (draft.backgroundMode == "color") {
+                        ColorPalette(draft.background) { hex ->
+                            draft = draft.copy(background = hex)
                         }
                     }
-                    Text("Bilder: PNG oder JPEG, werden bei Bedarf automatisch verkleinert.", style = MaterialTheme.typography.bodySmall)
+
+                    if (
+                        draft.backgroundMode == "image" ||
+                        draft.backgroundImageBase64 != null
+                    ) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                enabled = !busy,
+                                onClick = {
+                                    backgroundImagePicker.launch(
+                                        arrayOf("image/png", "image/jpeg")
+                                    )
+                                }
+                            ) {
+                                Text("Bild wählen")
+                            }
+
+                            if (draft.backgroundImageBase64 != null) {
+                                TextButton(
+                                    enabled = !busy,
+                                    onClick = {
+                                        draft = draft.copy(
+                                            backgroundImageBase64 = null,
+                                            backgroundMode =
+                                                if (draft.backgroundMode == "image") {
+                                                    "color"
+                                                } else {
+                                                    draft.backgroundMode
+                                                }
+                                        )
+                                    }
+                                ) {
+                                    Text("Bild entfernen")
+                                }
+                            }
+                        }
+                    }
+
+                    Text(
+                        "Bilder: PNG oder JPEG, werden bei Bedarf automatisch verkleinert.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             },
-            confirmButton = { TextButton(onClick = { editBackground = false }) { Text("Fertig") } }
+            confirmButton = {
+                TextButton(onClick = { editBackground = false }) {
+                    Text("Fertig")
+                }
+            }
         )
     }
+
+    if (editSleepBackground) {
+        AlertDialog(
+            onDismissRequest = { editSleepBackground = false },
+            title = { Text("Schlaf-Hintergrund") },
+            text = {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = draft.sleepBackgroundMode == "color",
+                            onClick = {
+                                draft = draft.copy(sleepBackgroundMode = "color")
+                            },
+                            label = { Text("Farbe") }
+                        )
+
+                        FilterChip(
+                            selected = draft.sleepBackgroundMode == "image",
+                            onClick = {
+                                if (draft.sleepBackgroundImageBase64 != null) {
+                                    draft = draft.copy(sleepBackgroundMode = "image")
+                                } else {
+                                    sleepImagePicker.launch(
+                                        arrayOf("image/png", "image/jpeg")
+                                    )
+                                }
+                            },
+                            label = { Text("Bild") }
+                        )
+                    }
+
+                    if (draft.sleepBackgroundMode == "color") {
+                        ColorPalette(draft.sleepBackground) { hex ->
+                            draft = draft.copy(sleepBackground = hex)
+                        }
+                    }
+
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            enabled = !busy,
+                            onClick = {
+                                sleepImagePicker.launch(
+                                    arrayOf("image/png", "image/jpeg")
+                                )
+                            }
+                        ) {
+                            Text("Bild wählen")
+                        }
+
+                        if (draft.sleepBackgroundImageBase64 != null) {
+                            TextButton(
+                                enabled = !busy,
+                                onClick = {
+                                    draft = draft.copy(
+                                        sleepBackgroundImageBase64 = null,
+                                        sleepBackgroundMode = "color"
+                                    )
+                                }
+                            ) {
+                                Text("Bild entfernen")
+                            }
+                        }
+                    }
+
+                    Text(
+                        "Bilder: PNG oder JPEG, werden bei Bedarf automatisch verkleinert.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { editSleepBackground = false }) {
+                    Text("Fertig")
+                }
+            }
+        )
+    }
+
     editItem?.let { item ->
         val slots = slotsOf(item)
+
         AlertDialog(
             onDismissRequest = { editItem = null },
             title = { Text(itemLabel(item)) },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     slots.forEach { slot ->
-                        Text(slot.second, style = MaterialTheme.typography.titleSmall)
-                        ColorPalette(draft.colorOf(slot.first)) { hex -> draft = draft.withColor(slot.first, hex) }
+                        Text(
+                            slot.second,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        ColorPalette(draft.colorOf(slot.first)) { hex ->
+                            draft = draft.withColor(slot.first, hex)
+                        }
                     }
-                    if (item.isButton && slots.isEmpty()) Text("Diese Taste hat eine feste Farbe.", style = MaterialTheme.typography.bodySmall)
+
+                    if (item.isButton && slots.isEmpty()) {
+                        Text(
+                            "Diese Taste hat eine feste Farbe.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+
                     if (item.isButton) {
-                        Text("Tastenform", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Tastenform",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(style.buttonShapes[item] == null, { updateStyle { s -> s.copy(buttonShapes = s.buttonShapes - item) } }, { Text("Standard") })
+                            FilterChip(
+                                selected = style.buttonShapes[item] == null,
+                                onClick = {
+                                    updateStyle { current ->
+                                        current.copy(
+                                            buttonShapes =
+                                                current.buttonShapes - item
+                                        )
+                                    }
+                                },
+                                label = { Text("Standard") }
+                            )
+
                             KidButtonShape.entries.forEach { shape ->
-                                FilterChip(style.buttonShapes[item] == shape, { updateStyle { s -> s.copy(buttonShapes = s.buttonShapes + (item to shape)) } }, { Text(shape.label) })
+                                FilterChip(
+                                    selected = style.buttonShapes[item] == shape,
+                                    onClick = {
+                                        updateStyle { current ->
+                                            current.copy(
+                                                buttonShapes = current.buttonShapes +
+                                                    (item to shape)
+                                            )
+                                        }
+                                    },
+                                    label = { Text(shape.label) }
+                                )
                             }
                         }
                     }
-                    if (item == KidPlayerItem.AUDIOBOOK_TEXT || item == KidPlayerItem.TIMELINE) {
-                        Text("Schrift (gilt für den ganzen Kinderplayer)", style = MaterialTheme.typography.titleSmall)
+
+                    if (
+                        item == KidPlayerItem.AUDIOBOOK_TEXT ||
+                        item == KidPlayerItem.TIMELINE
+                    ) {
+                        Text(
+                            "Schrift (gilt für den ganzen Kinderplayer)",
+                            style = MaterialTheme.typography.titleSmall
+                        )
                         TextControls(style) { change -> updateStyle(change) }
                     }
-                    Text("Verschieben: Schalter „Elemente ziehen statt antippen“ aktivieren und das Element ziehen.", style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { updateStyle { s -> s.copy(positions = s.positions - item) } }) { Text("Position zurücksetzen") }
+
+                    Text(
+                        "Verschieben: Schalter „Elemente ziehen statt antippen“ aktivieren und das Element ziehen.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+
+                    TextButton(
+                        onClick = {
+                            updateStyle { current ->
+                                current.copy(positions = current.positions - item)
+                            }
+                        }
+                    ) {
+                        Text("Position zurücksetzen")
+                    }
                 }
             },
-            confirmButton = { TextButton(onClick = { editItem = null }) { Text("Fertig") } }
+            confirmButton = {
+                TextButton(onClick = { editItem = null }) {
+                    Text("Fertig")
+                }
+            }
         )
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TextControls(style: KidPlayerStyle, onChange: ((KidPlayerStyle) -> KidPlayerStyle) -> Unit) {
+private fun TextControls(
+    style: KidPlayerStyle,
+    onChange: ((KidPlayerStyle) -> KidPlayerStyle) -> Unit
+) {
     val context = LocalContext.current
+
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         KidPlayerFont.entries.forEach { font ->
-            FilterChip(style.font == font, { onChange { s -> s.copy(font = font) } }, { Text(font.label) })
+            FilterChip(
+                selected = style.font == font,
+                onClick = {
+                    onChange { current -> current.copy(font = font) }
+                },
+                label = { Text(font.label) }
+            )
         }
     }
-    val missing = style.font != KidPlayerFont.SYSTEM && remember(style.font) { kidFontFamily(context, style.font) } == null
-    if (missing) Text("Diese Schrift ist in dieser APK nicht enthalten. Die Systemschrift wird verwendet.", style = MaterialTheme.typography.bodySmall)
+
+    val missing = style.font != KidPlayerFont.SYSTEM &&
+        remember(style.font) { kidFontFamily(context, style.font) } == null
+
+    if (missing) {
+        Text(
+            "Diese Schrift ist in dieser APK nicht enthalten. Die Systemschrift wird verwendet.",
+            style = MaterialTheme.typography.bodySmall
+        )
+    }
+
     Text("Schriftgröße: ${style.textSizePercent} %")
+
     Slider(
         value = style.textSizePercent.toFloat(),
         onValueChange = { value ->
-            onChange { s -> s.copy(textSizePercent = ((value / 5f).roundToInt() * 5).coerceIn(MIN_KID_TEXT_PERCENT, MAX_KID_TEXT_PERCENT)) }
+            onChange { current ->
+                current.copy(
+                    textSizePercent = ((value / 5f).roundToInt() * 5)
+                        .coerceIn(MIN_KID_TEXT_PERCENT, MAX_KID_TEXT_PERCENT)
+                )
+            }
         },
         valueRange = MIN_KID_TEXT_PERCENT.toFloat()..MAX_KID_TEXT_PERCENT.toFloat(),
         steps = 14
     )
 }
 
-private fun previewBackground(mode: String, hex: String): Color = if (mode == "color") previewColor(hex) else Color.LightGray
+private fun previewBackground(mode: String, hex: String): Color =
+    if (mode == "color") previewColor(hex) else Color.LightGray
 
-private fun previewColor(value: String): Color = if (rgb.matches(value)) themeColor(value) else Color.LightGray
+private fun previewColor(value: String): Color =
+    if (rgb.matches(value)) themeColor(value) else Color.LightGray
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ColorPalette(selected: String, onPick: (String) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+private fun ColorPalette(
+    selected: String,
+    onPick: (String) -> Unit
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
         palette.forEach { color ->
             val isSelected = color.equals(selected, ignoreCase = true)
-            Box(
-                Modifier.size(32.dp)
-                    .background(themeColor(color), RoundedCornerShape(6.dp))
-                    .border(if (isSelected) 3.dp else 1.dp, if (isSelected) MaterialTheme.colorScheme.primary else Color.Gray.copy(alpha = .5f), RoundedCornerShape(6.dp))
-                    .clickable { onPick(color) }
-            )
-        }
-    }
-}
 
-@Composable
-private fun ThemeColorField(label: String, value: String, busy: Boolean, icon: ImageVector?, onChange: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedButton(onClick = { open = !open }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-            Box(Modifier.size(20.dp).background(previewColor(value), RoundedCornerShape(4.dp)))
-            Spacer(Modifier.width(8.dp))
-            if (icon != null) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-            }
-            Text(label)
-        }
-        if (open) ColorPalette(value) { color ->
-            onChange(color)
-            open = false
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .background(themeColor(color), RoundedCornerShape(6.dp))
+                    .border(
+                        width = if (isSelected) 3.dp else 1.dp,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            Color.Black.copy(alpha = .2f)
+                        },
+                        shape = RoundedCornerShape(6.dp)
+                    )
+                    .clickable {
+                        onPick(color)
+                    }
+            )
         }
     }
 }
