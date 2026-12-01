@@ -157,6 +157,12 @@ internal fun KidPreviewCover(modifier: Modifier) {
     }
 }
 
+internal fun defaultThemeBackground(theme: KidTheme): Int = when (theme.name.trim().lowercase()) {
+    "ozean" -> R.drawable.ocean_background
+    "prinzessin" -> R.drawable.princess_background
+    else -> R.drawable.kids_background
+}
+
 @Composable
 internal fun KidThemeBackground(theme: KidTheme, modifier: Modifier = Modifier) {
     val bitmap by produceState<ImageBitmap?>(
@@ -184,7 +190,7 @@ internal fun KidThemeBackground(theme: KidTheme, modifier: Modifier = Modifier) 
     Box(modifier.background(fill)) {
         if (theme.backgroundMode == "original") {
             Image(
-                painterResource(R.drawable.kids_background),
+                painterResource(defaultThemeBackground(theme)),
                 null,
                 Modifier.matchParentSize(),
                 contentScale = ContentScale.Crop

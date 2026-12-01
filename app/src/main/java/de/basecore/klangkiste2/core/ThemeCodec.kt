@@ -47,6 +47,7 @@ object ThemeCodec {
           "name": "$name",
           "background": "$background",
           "sleepBackground": "$sleep",
+          "backgroundMode": "original",
           "buttons": {
             "play": "${colors[0]}", "pause": "${colors[1]}",
             "volumeUp": "${colors[2]}", "volumeDown": "${colors[3]}",

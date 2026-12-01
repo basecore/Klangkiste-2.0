@@ -22,7 +22,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -370,6 +373,10 @@ internal fun KidThemeEditor(
         Color.White
     }
 
+    val sleepFontFamily = remember(style.font) {
+        kidFontFamily(context, style.font)
+    }
+
     fun updateStyle(change: (KidPlayerStyle) -> KidPlayerStyle) {
         draft = draft.withPlayerStyle(change(draft.playerStyle))
     }
@@ -522,6 +529,17 @@ internal fun KidThemeEditor(
                             .aspectRatio(9f / 16f)
                             .clip(RoundedCornerShape(16.dp))
                     ) {
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val previewScale = maxWidth / 1080.dp
+                            Box(
+                                Modifier
+                                    .requiredSize(1080.dp, 1920.dp)
+                                    .graphicsLayer {
+                                        scaleX = previewScale
+                                        scaleY = previewScale
+                                        transformOrigin = TransformOrigin(0f, 0f)
+                                    }
+                            ) {
                         KidThemeBackground(
                             draft,
                             Modifier
@@ -581,13 +599,15 @@ internal fun KidThemeEditor(
                             onClick = { editBackground = true },
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(6.dp)
-                                .size(36.dp)
+                                .padding(24.dp)
+                                .size(96.dp)
                         ) {
                             Icon(
                                 Icons.Default.Edit,
                                 contentDescription = "Hintergrund bearbeiten"
                             )
+                        }
+                            }
                         }
                     }
                 }
@@ -687,34 +707,64 @@ internal fun KidThemeEditor(
                                 detectTapGestures { editSleepBackground = true }
                             }
                     ) {
-                        if (
-                            draft.sleepBackgroundMode == "image" &&
-                            draft.sleepBackgroundImageBase64 != null
-                        ) {
-                            val bitmap = sleepBitmap
-                            if (bitmap != null) {
-                                Image(
-                                    bitmap,
-                                    null,
-                                    Modifier.matchParentSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            }
-                        } else {
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val previewScale = maxWidth / 1080.dp
                             Box(
                                 Modifier
-                                    .matchParentSize()
-                                    .background(
-                                        previewColor(draft.sleepBackground)
+                                    .requiredSize(1080.dp, 1920.dp)
+                                    .graphicsLayer {
+                                        scaleX = previewScale
+                                        scaleY = previewScale
+                                        transformOrigin = TransformOrigin(0f, 0f)
+                                    }
+                            ) {
+                                if (
+                                    draft.sleepBackgroundMode == "image" &&
+                                    draft.sleepBackgroundImageBase64 != null
+                                ) {
+                                    val bitmap = sleepBitmap
+                                    if (bitmap != null) {
+                                        Image(
+                                            bitmap,
+                                            null,
+                                            Modifier.matchParentSize(),
+                                            contentScale = ContentScale.Crop
+                                        )
+                                    }
+                                } else {
+                                    Box(
+                                        Modifier
+                                            .matchParentSize()
+                                            .background(
+                                                previewColor(draft.sleepBackground)
+                                            )
                                     )
-                            )
-                        }
+                                }
 
-                        Text(
-                            "Schlafenszeit …",
-                            Modifier.align(Alignment.Center),
-                            color = sleepTextColor
-                        )
+                                Text(
+                                    "Schlafenszeit …",
+                                    Modifier.align(Alignment.Center),
+                                    color = sleepTextColor,
+                                    style = LocalTextStyle.current.copy(
+                                        fontFamily = sleepFontFamily,
+                                        fontSize = (48 * (style.textSizePercent / 100f)).sp
+                                    )
+                                )
+
+                                FilledTonalIconButton(
+                                    onClick = { editSleepBackground = true },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(24.dp)
+                                        .size(96.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Default.Edit,
+                                        contentDescription = "Schlaf-Hintergrund bearbeiten"
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
