@@ -54,16 +54,6 @@ private const val MaxThemeBytes = 512 * 1024
 private const val MaxImageBytes = 288 * 1024
 private const val MaxSourceImageBytes = 10 * 1024 * 1024
 private val buttonKeys = listOf("play", "pause", "volumeUp", "volumeDown", "previous", "rewind", "forward", "next")
-private val buttonRows = listOf(
-    Triple("play", "Wiedergabe", Icons.Default.PlayArrow),
-    Triple("pause", "Pause", Icons.Default.Pause),
-    Triple("volumeUp", "Lauter", Icons.Default.Add),
-    Triple("volumeDown", "Leiser", Icons.Default.Remove),
-    Triple("previous", "Zum Anfang", Icons.Default.SkipPrevious),
-    Triple("rewind", "30 s zurück", Icons.Default.FastRewind),
-    Triple("forward", "30 s vor", Icons.Default.FastForward),
-    Triple("next", "Weiter", Icons.Default.SkipNext)
-)
 private val rgb = Regex("#[0-9a-fA-F]{6}")
 private val palette = listOf(
     "#FFFFFF", "#F8FAFC", "#E2E8F0", "#94A3B8", "#475569", "#1E293B", "#000000",
@@ -205,12 +195,8 @@ private fun itemLabel(item: KidPlayerItem): String = when (item) {
     KidPlayerItem.VOLUME_LEVEL -> "Lautstärkeanzeige"
     KidPlayerItem.TIMELINE -> "Zeitleiste"
     KidPlayerItem.AUDIOBOOK_TEXT -> "Hörbuch-Text"
-    KidPlayerItem.LIBRARY -> "Bibliothek"
-    KidPlayerItem.RANDOM -> "Zufall (Würfel)"
-    KidPlayerItem.SLEEP_TIMER -> "Sleep-Timer"
-    KidPlayerItem.LISTENING_TIMER -> "Hörzeit-Timer"
-    KidPlayerItem.BATTERY -> "Akku"
-    KidPlayerItem.WIFI -> "WLAN"
+    KidPlayerItem.NAVIGATION -> "Bibliothek und Würfel"
+    KidPlayerItem.STATUS -> "Sleep-Timer, Hörzeit-Timer, Akku und WLAN"
 }
 
 private fun KidTheme.colorOf(slot: String): String = when (slot) {
@@ -247,8 +233,7 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
     var editItem by remember { mutableStateOf<KidPlayerItem?>(null) }
     var editBackground by remember { mutableStateOf(false) }
     val style = remember(draft.playerStyleJson) { draft.playerStyle }
-    val colors = listOf(draft.play, draft.pause, draft.volumeUp, draft.volumeDown, draft.previous, draft.rewind, draft.forward, draft.next)
-    val valid = draft.name.isNotBlank() && colors.all(rgb::matches) &&
+    val valid = draft.name.isNotBlank() &&
         (draft.backgroundMode != "color" || rgb.matches(draft.background)) &&
         (draft.sleepBackgroundMode != "color" || rgb.matches(draft.sleepBackground)) &&
         (draft.backgroundMode != "image" || draft.backgroundImageBase64 != null) &&
@@ -317,31 +302,64 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
                     OutlinedButton(enabled = !busy, onClick = { draft = ThemeCodec.parse(ThemeCodec.OCEAN_JSON).getOrThrow(); message = null }) { Text("Ozean") }
                 }
                 Text("Vorschau Kinderplayer", style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Switch(arranging, { arranging = it })
+                    Text(if (arranging) "Modus: Anordnen (ziehen)" else "Modus: Bearbeiten (antippen)")
+                }
                 Text(
-                    if (arranging) "Anordnen: Elemente mit dem Finger verschieben." else "Tippe auf eine Taste oder ein Element, um es zu bearbeiten. Ein Tipp auf den Hintergrund oder den Stift ändert den Hintergrund.",
+                    if (arranging) "Elemente mit dem Finger verschieben. Bearbeiten ist in diesem Modus gesperrt."
+                    else "Tippe auf eine Taste oder ein Element, um es zu bearbeiten. Ein Tipp auf den Hintergrund oder den Stift ändert den Hintergrund.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Box(Modifier.widthIn(max = 300.dp).fillMaxWidth().aspectRatio(9f / 16f).clip(RoundedCornerShape(16.dp))) {
-                        KidThemeBackground(draft, Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { editBackground = true } })
+                        KidThemeBackground(
+                            draft,
+                            Modifier.matchParentSize().pointerInput(arranging) {
+                                if (!arranging) detectTapGestures { editBackground = true }
+                            }
+                        )
                         KidPlayerSurface(
                             draft, KidPreviewState, KidPlayerActions(), { KidPreviewCover(it) }, Modifier.fillMaxSize(),
                             hooks = KidEditorHooks(
                                 arranging = arranging,
-                                onSelect = { item -> editItem = item },
+                                onSelect = { item -> if (!arranging) editItem = item },
                                 onMove = { item, position -> updateStyle { s -> s.copy(positions = s.positions + (item to position)) } }
                             )
                         )
-                        FilledTonalIconButton(onClick = { editBackground = true }, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(36.dp)) {
-                            Icon(Icons.Default.Edit, contentDescription = "Hintergrund bearbeiten")
+                        if (!arranging) {
+                            FilledTonalIconButton(onClick = { editBackground = true }, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(36.dp)) {
+                                Icon(Icons.Default.Edit, contentDescription = "Hintergrund bearbeiten")
+                            }
                         }
                     }
                 }
-                Text("Anordnen", style = MaterialTheme.typography.titleMedium)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Switch(arranging, { arranging = it })
-                    Text("Elemente ziehen statt antippen")
+                Text("Vorschau Schlaf", style = MaterialTheme.typography.titleMedium)
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.widthIn(max = 300.dp).fillMaxWidth().aspectRatio(9f / 16f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(previewBackground(draft.sleepBackgroundMode, draft.sleepBackground))
+                    ) {
+                        sleepBitmap?.let {
+                            Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                        }
+                        Text(
+                            "Schlafenszeit …",
+                            Modifier.align(Alignment.Center),
+                            color = themeIconColor(previewColor(draft.sleepBackground))
+                        )
+                    }
                 }
+                ThemeColorField("Schlaf-Hintergrund", draft.sleepBackground, busy, null) {
+                    draft = draft.copy(sleepBackground = it, sleepBackgroundMode = if (draft.sleepBackgroundMode == "image") "image" else "color")
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = !busy, onClick = { sleepImagePicker.launch(arrayOf("image/png", "image/jpeg")) }) { Text("Schlaf-Bild wählen") }
+                    if (draft.sleepBackgroundImageBase64 != null) TextButton(enabled = !busy, onClick = { draft = draft.copy(sleepBackgroundImageBase64 = null, sleepBackgroundMode = "color") }) { Text("Bild entfernen") }
+                }
+                Text("Bilder: PNG oder JPEG, bis 288 KiB und 1600 × 1600 Pixel.", style = MaterialTheme.typography.bodySmall)
+                Text("Anordnung", style = MaterialTheme.typography.titleMedium)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Switch(style.snapToGrid, { value -> updateStyle { s -> s.copy(snapToGrid = value) } })
                     Text("Am Raster einrasten (5 %)")
@@ -357,21 +375,6 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
                 }
                 Text("Einzelne Tasten lassen sich in der Vorschau antippen und dort abweichend formen.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(draft.name, { draft = draft.copy(name = it.take(40)) }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true, label = { Text("Designname") })
-                Text("Tastenfarben", style = MaterialTheme.typography.titleMedium)
-                buttonRows.forEach { row ->
-                    ThemeColorField(row.second, draft.colorOf(row.first), busy, row.third) { hex -> draft = draft.withColor(row.first, hex) }
-                }
-                Text("Vorschau Schlaf", style = MaterialTheme.typography.titleMedium)
-                Box(Modifier.fillMaxWidth().height(80.dp).clip(RoundedCornerShape(12.dp)).background(previewBackground(draft.sleepBackgroundMode, draft.sleepBackground))) {
-                    sleepBitmap?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
-                    Text("Schlafenszeit …", Modifier.align(Alignment.Center), color = themeIconColor(previewColor(draft.sleepBackground)))
-                }
-                ThemeColorField("Schlaf-Hintergrund", draft.sleepBackground, busy, null) { draft = draft.copy(sleepBackground = it, sleepBackgroundMode = if (draft.sleepBackgroundMode == "image") "image" else "color") }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(enabled = !busy, onClick = { sleepImagePicker.launch(arrayOf("image/png", "image/jpeg")) }) { Text("Schlaf-Bild wählen") }
-                    if (draft.sleepBackgroundImageBase64 != null) TextButton(enabled = !busy, onClick = { draft = draft.copy(sleepBackgroundImageBase64 = null, sleepBackgroundMode = "color") }) { Text("Bild entfernen") }
-                }
-                Text("Bilder: PNG oder JPEG, bis 288 KiB und 1600 × 1600 Pixel.", style = MaterialTheme.typography.bodySmall)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(enabled = !busy, onClick = { open.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text("Importieren") }
                     OutlinedButton(enabled = valid && !busy, onClick = { save.launch("klangkiste-theme.json") }) { Text("Entwurf exportieren") }
@@ -426,7 +429,7 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
                         Text(slot.second, style = MaterialTheme.typography.titleSmall)
                         ColorPalette(draft.colorOf(slot.first)) { hex -> draft = draft.withColor(slot.first, hex) }
                     }
-                    if (item.isButton && slots.isEmpty()) Text("Diese Taste hat eine feste Farbe.", style = MaterialTheme.typography.bodySmall)
+                    if (item.isButton && slots.isEmpty()) Text("Diese Gruppe verwendet eine feste Farbe.", style = MaterialTheme.typography.bodySmall)
                     if (item.isButton) {
                         Text("Tastenform", style = MaterialTheme.typography.titleSmall)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -440,7 +443,7 @@ internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onD
                         Text("Schrift (gilt für den ganzen Kinderplayer)", style = MaterialTheme.typography.titleSmall)
                         TextControls(style) { change -> updateStyle(change) }
                     }
-                    Text("Verschieben: Schalter „Elemente ziehen statt antippen“ aktivieren und das Element ziehen.", style = MaterialTheme.typography.bodySmall)
+                    Text("Verschieben: Modus „Anordnen“ aktivieren und das Element ziehen.", style = MaterialTheme.typography.bodySmall)
                     TextButton(onClick = { updateStyle { s -> s.copy(positions = s.positions - item) } }) { Text("Position zurücksetzen") }
                 }
             },
@@ -484,7 +487,7 @@ private fun ColorPalette(selected: String, onPick: (String) -> Unit) {
             Box(
                 Modifier.size(32.dp)
                     .background(themeColor(color), RoundedCornerShape(6.dp))
-                    .border(if (isSelected) 3.dp else 1.dp, if (isSelected) MaterialTheme.colorScheme.primary else Color.Gray.copy(alpha = .5f), RoundedCornerShape(6.dp))
+                    .border(2.dp, if (isSelected) Color.Black else Color.Transparent, RoundedCornerShape(6.dp))
                     .clickable { onPick(color) }
             )
         }
@@ -492,21 +495,11 @@ private fun ColorPalette(selected: String, onPick: (String) -> Unit) {
 }
 
 @Composable
-private fun ThemeColorField(label: String, value: String, busy: Boolean, icon: ImageVector?, onChange: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedButton(onClick = { open = !open }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-            Box(Modifier.size(20.dp).background(previewColor(value), RoundedCornerShape(4.dp)))
-            Spacer(Modifier.width(8.dp))
-            if (icon != null) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-            }
-            Text(label)
-        }
-        if (open) ColorPalette(value) { color ->
-            onChange(color)
-            open = false
-        }
-    }
+private fun ThemeColorField(
+    label: String, value: String, enabled: Boolean, icon: ImageVector?, onChange: (String) -> Unit
+) {
+    OutlinedTextField(
+        value = value, onValueChange = onChange, modifier = Modifier.fillMaxWidth(), enabled = enabled,
+        singleLine = true, label = { Text(label) }, leadingIcon = icon?.let { { Icon(it, null) } }
+    )
 }
