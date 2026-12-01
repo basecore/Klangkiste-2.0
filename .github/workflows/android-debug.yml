@@ -1,7 +1,7 @@
 name: Android Debug APK
 on:
   push:
-    branches: ["main", "master", "feat/pwa-ui-refresh", "feat/elternzugang-pin"]
+    branches: ["main", "master", "feat/pwa-ui-refresh", "feat/elternzugang-pin", "feat/kinderplayer-design-editor"]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -13,6 +13,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Verify checked-out commit
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Check out pinned KlangKiste media
         uses: actions/checkout@v4
         with:
@@ -35,6 +37,23 @@ jobs:
           install -m 0644 "$src/assets/icons/icon.png" "$res/drawable-nodpi/klangkiste_icon.png"
           rm -f "$res/drawable-nodpi/background_sleep.webp"
           install -m 0644 "$src/assets/img/background_sleep.png" "$res/drawable-nodpi/background_sleep.png"
+      - name: Stage open-license fonts
+        shell: bash
+        run: |
+          set -u
+          dir=app/src/main/assets/fonts
+          base=https://raw.githubusercontent.com/google/fonts/main/ofl
+          install -d "$dir"
+          fetch() {
+            curl -fsSL --retry 3 "$base/$1" -o "$dir/$2" || echo "::warning::Schrift $2 konnte nicht geladen werden; die App nutzt dann die Systemschrift."
+          }
+          fetch comicneue/ComicNeue-Regular.ttf ComicNeue-Regular.ttf
+          fetch comicneue/OFL.txt OFL-ComicNeue.txt
+          fetch "nunito/Nunito%5Bwght%5D.ttf" Nunito.ttf
+          fetch nunito/OFL.txt OFL-Nunito.txt
+          fetch atkinsonhyperlegible/AtkinsonHyperlegible-Regular.ttf AtkinsonHyperlegible-Regular.ttf
+          fetch atkinsonhyperlegible/OFL.txt OFL-AtkinsonHyperlegible.txt
+          ls -l "$dir"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -49,6 +68,9 @@ jobs:
         run: |
           yes | sdkmanager --licenses
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Run debug unit tests
+        if: github.ref == 'refs/heads/feat/kinderplayer-design-editor'
+        run: bash ./gradlew --no-daemon :app:testDebugUnitTest
       - name: Build debug APK
         run: bash ./gradlew --no-daemon :app:assembleDebug
       - name: Verify packaged original media

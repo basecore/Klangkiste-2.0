@@ -1,21 +1,9 @@
 package de.basecore.klangkiste2.ui
 
-import android.content.BroadcastReceiver
-import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
-import android.graphics.BitmapFactory
-import android.graphics.Color as AndroidColor
-import android.net.Uri
-import android.os.BatteryManager
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -28,363 +16,370 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
-import de.basecore.klangkiste2.KlangKisteViewModel
 import de.basecore.klangkiste2.R
-import de.basecore.klangkiste2.core.DailyListeningLedger
-import de.basecore.klangkiste2.core.ThemeCodec
-import de.basecore.klangkiste2.data.AppSettingsEntity
-import de.basecore.klangkiste2.data.TrackWithAudio
-import java.time.ZonedDateTime
+import de.basecore.klangkiste2.core.*
+import de.basecore.klangkiste2.data.*
 import java.util.Base64
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-private val Navy = Color(0xFF2C3E50)
-private val Green = Color(0xFF2ECC71)
-private val Blue = Color(0xFF3498DB)
-private val Gray = Color(0xFFDFE4EA)
-private val Red = Color(0xFFFF4757)
+private val PlayerNavy = Color(0xFF2C3E50)
+private val PlayerBlue = Color(0xFF3498DB)
+private val PlayerGray = Color(0xFFDFE4EA)
+private val PlayerGreen = Color(0xFF2ECC71)
+private val PlayerRed = Color(0xFFFF4757)
 
-internal fun themeColor(hex: String): Color = Color(AndroidColor.parseColor(hex))
+@Composable
+private fun PlayerButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    size: androidx.compose.ui.unit.Dp,
+    background: Color,
+    foreground: Color,
+    shape: androidx.compose.ui.graphics.Shape,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    FilledIconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.size(size).shadow(4.dp, shape),
+        shape = shape,
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = background,
+            contentColor = foreground,
+            disabledContainerColor = background.copy(alpha = .5f),
+            disabledContentColor = foreground.copy(alpha = .5f)
+        )
+    ) { Icon(icon, contentDescription = description, modifier = Modifier.size(size * .52f)) }
+}
+
+@Composable
+private fun ThemedButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    description: String,
+    size: androidx.compose.ui.unit.Dp,
+    hex: String,
+    shape: androidx.compose.ui.graphics.Shape,
+    onClick: () -> Unit
+) {
+    PlayerButton(
+        icon, description, size,
+        themeColor(hex), themeColor(ThemeCodec.foregroundFor(hex)), shape, true, onClick
+    )
+}
+
+private fun kidTime(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return "%d:%02d".format(s / 60, s % 60)
+}
+
+@Composable
+private fun KidTimerBadge(seconds: Long, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color) {
+    Row(
+        Modifier.background(PlayerNavy.copy(alpha = .92f), RoundedCornerShape(18.dp)).padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        Text(kidTime(seconds * 1000L), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun KidStatusBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String, tint: Color) {
+    Row(
+        Modifier.background(PlayerNavy.copy(alpha = .92f), RoundedCornerShape(18.dp)).padding(8.dp)
+            .semantics { contentDescription = description },
+        verticalAlignment = Alignment.CenterVertically
+    ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp)) }
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: AppSettingsEntity, childMode: Boolean, onOpenLibrary: () -> Unit) {
-    val playing by vm.isPlaying.collectAsState()
-    val pos by vm.positionMs.collectAsState()
-    val duration by vm.durationMs.collectAsState()
-    val volume by vm.volume.collectAsState()
-    val sleepSeconds by vm.sleepSeconds.collectAsState()
-    val dailySeconds = if (childMode) remainingListeningSeconds() else null
-    val notice = if (childMode) rememberChildListeningNotice(playing, volume) else null
-    val preferences = rememberKidsLibraryPreferences()
-    val showDice = childMode && preferences.randomEnabled
-    val showBattery = childMode && settings.showBatteryStatus
-    val showWifi = childMode && settings.showWifiStatus
-    val batteryLevel by produceBatteryLevel(showBattery)
-    val wifiConnected by produceWifiConnected(showWifi)
-    val title = active?.track?.title ?: "Bereit zum Spielen!"
-    val bg = remember(settings.backgroundColor) { runCatching { Color(AndroidColor.parseColor(settings.backgroundColor)) }.getOrDefault(Navy) }
-    val theme = remember(settings.themeJson) {
-        settings.themeJson.takeIf { it.isNotBlank() }?.let { json ->
-            runCatching { ThemeCodec.parse(json).getOrNull() }.getOrNull()
-        }
-    }
-    val themeImage = theme?.backgroundImageBase64
-    val coverShape = RoundedCornerShape(20.dp)
-    val volumeLevel = volume.coerceIn(0f, 1f)
+fun PlayerScreen(
+    player: PlayerUiState,
+    onPlay: () -> Unit,
+    onVolumeDown: () -> Unit,
+    onVolumeUp: () -> Unit,
+    onPrevious: () -> Unit,
+    onRewind: () -> Unit,
+    onForward: () -> Unit,
+    onNext: () -> Unit,
+    onLibrary: () -> Unit,
+    onRandom: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenDesignEditor: () -> Unit,
+    onApplyTheme: (KidTheme?) -> Unit,
+    onDismissNotice: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val theme = player.theme
+    val style = remember(theme.playerStyleJson) { theme.playerStyle }
+    val context = LocalContext.current
+    val family = remember(style.font) { kidFontFamily(context, style.font) }
+    val scale = style.textSizePercent / 100f
+    val base = LocalTextStyle.current
+    val textStyle = if (family != null) base.copy(fontFamily = family) else base
+    val showGrid = false
+    val volume = player.volume.coerceIn(0f, 1f)
     val volumeColor = when {
-        volumeLevel >= .849f -> Red
-        volumeLevel >= .549f -> Color(0xFFF1C40F)
-        else -> Green
+        volume >= .849f -> PlayerRed
+        volume >= .549f -> Color(0xFFF1C40F)
+        else -> PlayerGreen
     }
-    val colorful = childMode && settings.colorfulControls
-    Box(Modifier.fillMaxSize().background(
-        when {
-            childMode && theme?.backgroundMode == "color" -> themeColor(theme.background)
-            childMode && theme == null && settings.backgroundMode == "color" -> bg
-            else -> Navy
-        }
-    )) {
-        if (childMode && theme?.backgroundMode == "image") {
-            if (themeImage != null) {
-                ThemeBackgroundImage(themeImage)
-            } else {
-                Image(painterResource(R.drawable.kids_background), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            }
-        } else if (childMode && theme == null && settings.backgroundMode != "color") {
-            val uri = settings.backgroundUri
-            if (settings.backgroundMode == "image" && !uri.isNullOrBlank()) FullBackground(uri)
-            else Image(painterResource(R.drawable.kids_background), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        }
-        BoxWithConstraints(Modifier.fillMaxSize().then(if (childMode) Modifier.windowInsetsPadding(WindowInsets.displayCutout) else Modifier)) {
-            val minContentHeight = if (childMode) maxHeight else 0.dp
-            val availableWidth = (maxWidth - 24.dp).coerceAtLeast(0.dp)
-            val coverSize = if (childMode) minOf(290.dp, availableWidth * .53f, maxHeight * .29f)
-                else minOf(280.dp, availableWidth * .52f, maxHeight * .42f)
-            Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = minContentHeight)
-                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = if (childMode) 22.dp else 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if ((childMode && settings.libraryEnabled) || showDice || sleepSeconds > 0 || dailySeconds != null || showBattery || showWifi) {
-                        if (childMode) {
-                            Row(Modifier.fillMaxWidth().padding(end = 60.dp).heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    if (settings.libraryEnabled) RoundControl(Icons.Default.LibraryMusic, "Bibliothek", 48.dp, Color.White.copy(alpha = .85f), Navy, onOpenLibrary)
-                                    if (showDice) DicePlayerControl(vm, settings.maxAge)
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                                    if (sleepSeconds > 0) TimerBadge(sleepSeconds.toLong(), Icons.Default.Bedtime, Color(0xFFF1C40F))
-                                    dailySeconds?.let { TimerBadge(it, Icons.Default.Timer, Color(0xFF74B9FF)) }
-                                    if (showBattery) StatusBadge(Icons.Default.BatteryFull, "Akku: ${batteryLevel ?: "unbekannt"} Prozent", if ((batteryLevel ?: 100) <= 20) Color(0xFFFF4757) else Color(0xFF55D993))
-                                    if (showWifi) StatusBadge(if (wifiConnected == true) Icons.Default.Wifi else Icons.Default.WifiOff, if (wifiConnected == true) "WLAN verbunden" else "Kein WLAN verbunden", if (wifiConnected == true) Color(0xFF55D993) else Color(0xFFFFAD5A))
-                                }
+    fun position(item: KidPlayerItem): KidPlayerPosition = style.positions[item] ?: DefaultKidPositions.getValue(item)
+
+    ProvideTextStyle(textStyle) {
+        BoxWithConstraints(modifier) {
+            val w = maxWidth
+            val h = maxHeight
+            val coverSize = minOf(w * .5f, h * .25f)
+            val playSize = (w * .27f).coerceIn(56.dp, 100.dp)
+            val sideSize = (w * .18f).coerceIn(44.dp, 68.dp)
+            val skipSize = (w * .17f).coerceIn(44.dp, 64.dp)
+
+            @Composable
+            fun S(item: KidPlayerItem, content: @Composable () -> Unit) =
+                Slot(item, position(item), showGrid, content)
+
+            Layout(
+                content = {
+                    S(KidPlayerItem.NAVIGATION) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (player.libraryEnabled) {
+                                PlayerButton(
+                                    Icons.Default.LibraryMusic, "Bibliothek", 48.dp,
+                                    Color.White.copy(alpha = .85f), PlayerNavy,
+                                    style.shapeFor(KidPlayerItem.NAVIGATION).toShape(), true, onLibrary
+                                )
                             }
-                        } else {
-                            Row(Modifier.fillMaxWidth().padding(end = 60.dp).heightIn(min = 48.dp)) {
-                                if (sleepSeconds > 0) TimerBadge(sleepSeconds.toLong(), Icons.Default.Bedtime, Color(0xFFF1C40F))
+                            if (player.showDice) {
+                                PlayerButton(
+                                    Icons.Default.Casino, "Zufälliges Hörspiel", 48.dp,
+                                    Color.White.copy(alpha = .85f), PlayerNavy,
+                                    style.shapeFor(KidPlayerItem.NAVIGATION).toShape(), player.diceEnabled, onRandom
+                                )
                             }
                         }
-                    } else if (childMode) Spacer(Modifier.height(52.dp))
-                    Text(title, Modifier.fillMaxWidth().background(Color.White.copy(alpha = .8f), RoundedCornerShape(15.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
-                        color = Navy, fontWeight = FontWeight.ExtraBold, fontSize = if (childMode) 27.sp else 22.sp,
-                        textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    active?.track?.let { track ->
-                        val meta = listOfNotNull(track.genre, track.ageRecommendation?.let { "Ab $it J." }, track.runtimeMinutes?.let { "$it min" }).filter { it.isNotBlank() }.joinToString(" · ")
-                        if (meta.isNotBlank()) Text(meta, Modifier.background(Color.White.copy(alpha = .8f), CircleShape).padding(horizontal = 9.dp, vertical = 2.dp), color = Navy, fontSize = 12.sp, textAlign = TextAlign.Center)
                     }
-                    Box(Modifier.size(coverSize).shadow(8.dp, coverShape).clip(coverShape).background(Gray).border(3.dp, Color.White, coverShape)) {
-                        CoverArt(active?.track?.coverUri, Modifier.fillMaxSize(), title)
-                    }
-                    notice?.message?.let { message ->
-                        Text(message, Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(15.dp)).padding(10.dp),
-                            color = Navy, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, fontSize = 18.sp)
-                    }
-                    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 5.dp), contentAlignment = Alignment.Center) {
-                        val playSize = (maxWidth * .29f).coerceIn(60.dp, 100.dp)
-                        val sideSize = (maxWidth * .19f).coerceIn(48.dp, 70.dp)
-                        val playHex = theme?.let { if (playing) it.pause else it.play }
-                        val downHex = theme?.volumeDown
-                        val upHex = theme?.volumeUp
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            RoundControl(Icons.Default.Remove, "Leiser", sideSize,
-                                downHex?.let(::themeColor) ?: if (colorful) Color(0xFFF1C40F) else Gray,
-                                downHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: Navy) { vm.adjustVolume(-.1f) }
-                            RoundControl(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "Pause" else "Wiedergabe", playSize,
-                                playHex?.let(::themeColor) ?: if (childMode) Red else Green,
-                                playHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: Color.White) {
-                                if (!playing) notice?.onPlayAttempt(volume)
-                                vm.togglePlay()
+                    S(KidPlayerItem.STATUS) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            player.sleepSeconds?.let { seconds ->
+                                KidTimerBadge(seconds, Icons.Default.Bedtime, Color(0xFFF1C40F))
                             }
-                            RoundControl(Icons.Default.Add, "Lauter", sideSize,
-                                upHex?.let(::themeColor) ?: if (colorful) Red else Gray,
-                                upHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: Navy) { vm.adjustVolume(.1f) }
+                            player.dailySeconds?.let { seconds ->
+                                KidTimerBadge(seconds, Icons.Default.Timer, Color(0xFF74B9FF))
+                            }
+                            if (player.showBattery) {
+                                KidStatusBadge(
+                                    Icons.Default.BatteryFull,
+                                    "Akku: ${player.battery ?: "unbekannt"} Prozent",
+                                    if ((player.battery ?: 100) <= 20) PlayerRed else Color(0xFF55D993)
+                                )
+                            }
+                            if (player.showWifi) {
+                                val ok = player.wifi == true
+                                KidStatusBadge(
+                                    if (ok) Icons.Default.Wifi else Icons.Default.WifiOff,
+                                    if (ok) "WLAN verbunden" else "Kein WLAN verbunden",
+                                    if (ok) Color(0xFF55D993) else Color(0xFFFFAD5A)
+                                )
+                            }
                         }
                     }
-                    LinearProgressIndicator(progress = { volumeLevel }, modifier = Modifier.fillMaxWidth(.84f).height(16.dp).clip(CircleShape)
-                        .semantics { contentDescription = "Lautstärke" }, color = volumeColor, trackColor = Color.White.copy(alpha = .78f))
-                    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
-                        val size = minOf((maxWidth * .19f).coerceIn(48.dp, 68.dp), (maxWidth - 24.dp).coerceAtLeast(0.dp) / 4)
-                        val iconColor = if (colorful) Color.White else Navy
-                        val previousHex = theme?.previous
-                        val rewindHex = theme?.rewind
-                        val forwardHex = theme?.forward
-                        val nextHex = theme?.next
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            RoundControl(Icons.Default.SkipPrevious, "Hörspiel von vorn", size,
-                                previousHex?.let(::themeColor) ?: if (colorful) Color(0xFF1D719F) else Gray,
-                                previousHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: iconColor, vm::restartPlaylist)
-                            RoundControl(Icons.Default.FastRewind, "30 Sekunden zurück", size,
-                                rewindHex?.let(::themeColor) ?: if (colorful) Color(0xFFB74E3A) else Gray,
-                                rewindHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: iconColor, vm::skipBack)
-                            RoundControl(Icons.Default.FastForward, "30 Sekunden vor", size,
-                                forwardHex?.let(::themeColor) ?: if (colorful) Color(0xFF834BA4) else Gray,
-                                forwardHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: iconColor, vm::skipForward)
-                            RoundControl(Icons.Default.SkipNext, "Nächstes Kapitel oder nächste Datei", size,
-                                nextHex?.let(::themeColor) ?: if (colorful) Color(0xFF007E83) else Gray,
-                                nextHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: iconColor, vm::nextFileOrCue)
+                    S(KidPlayerItem.AUDIOBOOK_TEXT) {
+                        Column(
+                            Modifier.width(w * .9f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                player.title,
+                                Modifier.fillMaxWidth().background(Color.White.copy(alpha = .8f), RoundedCornerShape(15.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
+                                color = PlayerNavy, fontWeight = FontWeight.ExtraBold, fontSize = (24 * scale).sp,
+                                textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis
+                            )
+                            if (player.meta.isNotBlank()) Text(
+                                player.meta,
+                                Modifier.background(Color.White.copy(alpha = .8f), CircleShape).padding(horizontal = 9.dp, vertical = 2.dp),
+                                color = PlayerNavy, fontSize = (12 * scale).sp, textAlign = TextAlign.Center
+                            )
                         }
                     }
-                }
-                Column(Modifier.fillMaxWidth(.9f).padding(top = 18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.fillMaxWidth().background(Color.White.copy(alpha = .85f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (childMode && duration > 0) "−${formatTime((duration - pos).coerceAtLeast(0L))}" else "${formatTime(pos)} / ${formatTime(duration)}", color = Navy, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                        Slider(value = pos.coerceIn(0L, duration.coerceAtLeast(0L)).toFloat(), onValueChange = { vm.seekTo(it.toLong()) }, enabled = duration > 0,
-                            modifier = Modifier.semantics { contentDescription = "Wiedergabeposition" }, valueRange = 0f..duration.coerceAtLeast(1L).toFloat(), colors = SliderDefaults.colors(thumbColor = Blue, activeTrackColor = Blue))
+                    S(KidPlayerItem.COVER) {
+                        val shape = RoundedCornerShape(20.dp)
+                        Box(
+                            Modifier.size(coverSize).clip(shape).background(PlayerGray).border(3.dp, Color.White, shape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val bitmap = player.coverBitmap
+                            if (bitmap != null) {
+                                Image(bitmap.asImageBitmap(), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                            } else {
+                                Icon(Icons.Default.MusicNote, null, tint = PlayerNavy, modifier = Modifier.fillMaxSize(.5f))
+                            }
+                        }
                     }
-                    if (!childMode) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(onClick = onOpenLibrary) { Text("Bibliothek") }
-                        Button(onClick = { vm.speakTitle(active?.track?.title ?: "KlangKiste") }) { Text("Titel ansagen") }
+                    S(KidPlayerItem.VOLUME_DOWN) {
+                        ThemedButton(Icons.Default.Remove, "Leiser", sideSize, theme.volumeDown, style.shapeFor(KidPlayerItem.VOLUME_DOWN).toShape(), onVolumeDown)
+                    }
+                    S(KidPlayerItem.PLAYBACK) {
+                        ThemedButton(
+                            if (player.playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            if (player.playing) "Pause" else "Wiedergabe", playSize,
+                            if (player.playing) theme.pause else theme.play,
+                            style.shapeFor(KidPlayerItem.PLAYBACK).toShape(), onPlay
+                        )
+                    }
+                    S(KidPlayerItem.VOLUME_UP) {
+                        ThemedButton(Icons.Default.Add, "Lauter", sideSize, theme.volumeUp, style.shapeFor(KidPlayerItem.VOLUME_UP).toShape(), onVolumeUp)
+                    }
+                    S(KidPlayerItem.VOLUME_LEVEL) {
+                        LinearProgressIndicator(
+                            progress = { volume },
+                            modifier = Modifier.width(w * .84f).height(16.dp).clip(CircleShape).semantics { contentDescription = "Lautstärke" },
+                            color = volumeColor, trackColor = Color.White.copy(alpha = .78f)
+                        )
+                    }
+                    S(KidPlayerItem.PREVIOUS) {
+                        ThemedButton(Icons.Default.SkipPrevious, "Hörspiel von vorn", skipSize, theme.previous, style.shapeFor(KidPlayerItem.PREVIOUS).toShape(), onPrevious)
+                    }
+                    S(KidPlayerItem.REWIND) {
+                        ThemedButton(Icons.Default.FastRewind, "30 Sekunden zurück", skipSize, theme.rewind, style.shapeFor(KidPlayerItem.REWIND).toShape(), onRewind)
+                    }
+                    S(KidPlayerItem.FORWARD) {
+                        ThemedButton(Icons.Default.FastForward, "30 Sekunden vor", skipSize, theme.forward, style.shapeFor(KidPlayerItem.FORWARD).toShape(), onForward)
+                    }
+                    S(KidPlayerItem.NEXT) {
+                        ThemedButton(Icons.Default.SkipNext, "Nächstes Kapitel oder nächste Datei", skipSize, theme.next, style.shapeFor(KidPlayerItem.NEXT).toShape(), onNext)
+                    }
+                    S(KidPlayerItem.TIMELINE) {
+                        Column(
+                            Modifier.width(w * .9f).background(Color.White.copy(alpha = .85f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                if (player.durationMs > 0) "−${kidTime((player.durationMs - player.positionMs).coerceAtLeast(0L))}" else "${kidTime(player.positionMs)} / ${kidTime(player.durationMs)}",
+                                color = PlayerNavy, fontSize = (17 * scale).sp, fontWeight = FontWeight.Bold
+                            )
+                            Slider(
+                                value = player.positionMs.coerceIn(0L, player.durationMs.coerceAtLeast(0L)).toFloat(),
+                                onValueChange = { onSeek(it.toLong()) },
+                                enabled = player.durationMs > 0,
+                                modifier = Modifier.semantics { contentDescription = "Wiedergabeposition" },
+                                valueRange = 0f..player.durationMs.coerceAtLeast(1L).toFloat(),
+                                colors = SliderDefaults.colors(thumbColor = PlayerBlue, activeTrackColor = PlayerBlue)
+                            )
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxSize().then(
+                    if (showGrid) Modifier.drawBehind {
+                        for (i in 1 until 20) {
+                            val x = size.width * i / 20f
+                            val y = size.height * i / 20f
+                            drawLine(Color.White.copy(alpha = .28f), Offset(x, 0f), Offset(x, size.height))
+                            drawLine(Color.White.copy(alpha = .28f), Offset(0f, y), Offset(size.width, y))
+                        }
+                    } else Modifier
+                )
+            ) { measurables, constraints ->
+                val loose = constraints.copy(minWidth = 0, minHeight = 0)
+                val placed = measurables.map { Pair(it.layoutId as KidPlayerItem, it.measure(loose)) }
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    placed.forEach { entry ->
+                        val item = entry.first
+                        val placeable = entry.second
+                        val travelX = (constraints.maxWidth - placeable.width).coerceAtLeast(0)
+                        val travelY = (constraints.maxHeight - placeable.height).coerceAtLeast(0)
+                        val offset = position(item).offsetPx(travelX, travelY)
+                        placeable.place(offset.first, offset.second)
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun ThemeBackgroundImage(base64: String) {
-    val image by produceState(initialValue = null as androidx.compose.ui.graphics.ImageBitmap?, key1 = base64) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val bytes = Base64.getDecoder().decode(base64)
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-            }.getOrNull()
-        }
-    }
-    val bitmap = image
-    if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-}
-
-@Composable
-private fun DicePlayerControl(vm: KlangKisteViewModel, maxAge: Int) {
-    val tracks by vm.tracks.collectAsState()
-    val hasCandidate = remember(tracks, maxAge) { tracks.any { it.isKidsRandomCandidate(maxAge) } }
-    RandomStoryButton(enabled = hasCandidate) {
-        val currentId = vm.currentTrackId.value
-        val allowedAge = vm.settings.value.maxAge
-        val candidates = vm.tracks.value.filter { it.isKidsRandomCandidate(allowedAge) }
-        val alternatives = candidates.filterNot { it.track.id == currentId }
-        alternatives.ifEmpty { candidates }.randomOrNull()?.let(vm::playTrack)
-    }
-}
-
-@Composable
-private fun remainingListeningSeconds(): Long? {
-    val context = LocalContext.current
-    val rules = remember(context) { context.getSharedPreferences("parental_rules", Context.MODE_PRIVATE) }
-    val ledger = remember(context) { DailyListeningLedger(context.getSharedPreferences("parental_listening", Context.MODE_PRIVATE)) }
-    val remaining by produceState<Long?>(null, rules, ledger) {
-        while (true) {
-            val now = ZonedDateTime.now()
-            val limit = rules.getInt("limit_${now.dayOfWeek.value}", 0)
-            value = if (limit <= 0) null else {
-                val left = (limit * 60_000L - ledger.listenedMs(now)).coerceAtLeast(0)
-                (left + 999L) / 1000L
-            }
-            delay(250)
-        }
-    }
-    return remaining
-}
-
-@Composable
-private fun TimerBadge(seconds: Long, icon: ImageVector, tint: Color) {
-    Row(Modifier.background(Navy.copy(alpha = .92f), RoundedCornerShape(18.dp)).padding(horizontal = 8.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
-        Text(formatTime(seconds * 1000L), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun StatusBadge(icon: ImageVector, description: String, tint: Color) {
-    Row(Modifier.background(Navy.copy(alpha = .92f), RoundedCornerShape(18.dp)).padding(8.dp).semantics { contentDescription = description },
-        verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
-    }
-}
-
-@Composable
-private fun RoundControl(image: ImageVector, description: String, size: androidx.compose.ui.unit.Dp, background: Color, foreground: Color, onClick: () -> Unit) {
-    FilledIconButton(onClick = onClick, modifier = Modifier.size(size).shadow(4.dp, CircleShape), shape = CircleShape,
-        colors = IconButtonDefaults.filledIconButtonColors(containerColor = background, contentColor = foreground)) {
-        Icon(image, contentDescription = description, modifier = Modifier.size(size * .52f))
-    }
-}
-
-@Composable
-private fun FullBackground(uri: String) {
-    val context = LocalContext.current
-    val image by produceState(initialValue = null as androidx.compose.ui.graphics.ImageBitmap?, key1 = uri) {
-        value = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() } }.getOrNull() }
-    }
-    val bitmap = image
-    if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-    else Image(painterResource(R.drawable.kids_background), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-}
-
-@Composable
-private fun produceBatteryLevel(enabled: Boolean): State<Int?> {
-    val context = LocalContext.current
-    return produceState(initialValue = null, enabled) {
-        if (!enabled) {
-            value = null
-            return@produceState
-        }
-        val manager = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-        value = manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 1..100 }
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-                val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-                if (level >= 0 && scale > 0) value = ((level * 100) / scale)
-            }
-        }
-        ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
-        awaitDispose { context.unregisterReceiver(receiver) }
-    }
-}
-
-@Composable
-private fun produceWifiConnected(enabled: Boolean): State<Boolean?> {
-    val context = LocalContext.current
-    return produceState(initialValue = null, enabled) {
-        if (!enabled) {
-            value = null
-            return@produceState
-        }
-        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        fun isConnected(): Boolean {
-            val network = manager.activeNetwork
-            val capabilities = network?.let { manager.getNetworkCapabilities(it) }
-            return capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&
-                capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
-        }
-        value = isConnected()
-        while (true) {
-            delay(5000)
-            value = isConnected()
-        }
-    }
-}
-
-@Composable
-fun SleepOverlay(blackout: Boolean, settings: AppSettingsEntity, onExit: () -> Unit) {
-    val theme = remember(settings.themeJson) {
-        settings.themeJson.takeIf { it.isNotBlank() }?.let { json ->
-            runCatching { ThemeCodec.parse(json).getOrNull() }.getOrNull()
-        }
-    }
-    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-        if (!blackout) {
-            val transition = rememberInfiniteTransition(label = "sleep")
-            val scale by transition.animateFloat(1f, 1.04f, infiniteRepeatable(tween(3000), RepeatMode.Reverse), label = "pulse")
-            val textColor = if (theme?.sleepBackgroundMode == "color") {
-                themeColor(ThemeCodec.foregroundFor(theme.sleepBackground))
-            } else {
-                Color.White
-            }
-            if (theme != null && theme.sleepBackgroundMode == "color") {
-                Box(Modifier.fillMaxSize().background(themeColor(theme.sleepBackground)))
-            } else if (theme != null && theme.sleepBackgroundMode == "image") {
-                if (theme.sleepBackgroundImageBase64 != null) {
-                    ThemeBackgroundImage(theme.sleepBackgroundImageBase64)
-                } else {
-                    Image(painterResource(R.drawable.background_sleep), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                }
-            } else {
-                Image(painterResource(R.drawable.background_sleep), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            }
-            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
-                Image(painterResource(R.drawable.note_sleeping_small), "Schlafende Note", Modifier.size(150.dp).graphicsLayer(scaleX = scale, scaleY = scale), contentScale = ContentScale.Fit)
-                Spacer(Modifier.height(16.dp))
-                Text("Schlafenszeit …", color = textColor.copy(alpha = .75f), fontSize = 20.sp)
+            player.notice?.let { message ->
+                Text(
+                    message,
+                    Modifier.align(Alignment.TopCenter).padding(top = 56.dp).fillMaxWidth(.9f)
+                        .background(Color.White, RoundedCornerShape(15.dp)).padding(10.dp),
+                    color = PlayerNavy, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, fontSize = (18 * scale).sp
+                )
             }
         }
     }
 }
 
-private fun formatTime(ms: Long): String {
-    val s = (ms / 1000).coerceAtLeast(0)
-    return "%d:%02d".format(s / 60, s % 60)
+@Composable
+private fun Slot(
+    item: KidPlayerItem, position: KidPlayerPosition, showGrid: Boolean, content: @Composable () -> Unit
+) {
+    Box(Modifier.layoutId(item)) { content() }
+}
+
+@Composable
+private fun KidThemeBackground(theme: KidTheme, modifier: Modifier = Modifier) {
+    val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, theme.backgroundImageBase64, theme.backgroundMode) {
+        value = null
+        val data = theme.backgroundImageBase64
+        if (theme.backgroundMode == "image" && data != null) {
+            value = withContext(Dispatchers.IO) {
+                runCatching { decodeThemeBitmap(Base64.getDecoder().decode(data)).asImageBitmap() }.getOrNull()
+            }
+        }
+    }
+    val fill = if (theme.backgroundMode == "color") runCatching { themeColor(theme.background) }.getOrDefault(Color.LightGray) else Color.LightGray
+    Box(modifier.background(fill)) {
+        if (theme.backgroundMode == "original") {
+            Image(painterResource(R.drawable.kids_background), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        } else if (theme.backgroundMode == "image") {
+            bitmap?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
+        }
+    }
+}
+
+@Composable
+fun PlayerScreenWithBackground(
+    player: PlayerUiState,
+    onPlay: () -> Unit,
+    onVolumeDown: () -> Unit,
+    onVolumeUp: () -> Unit,
+    onPrevious: () -> Unit,
+    onRewind: () -> Unit,
+    onForward: () -> Unit,
+    onNext: () -> Unit,
+    onLibrary: () -> Unit,
+    onRandom: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenDesignEditor: () -> Unit,
+    onApplyTheme: (KidTheme?) -> Unit,
+    onDismissNotice: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier) {
+        KidThemeBackground(player.theme, Modifier.matchParentSize())
+        PlayerScreen(
+            player, onPlay, onVolumeDown, onVolumeUp, onPrevious, onRewind, onForward, onNext,
+            onLibrary, onRandom, onSeek, onOpenSettings, onOpenDesignEditor, onApplyTheme, onDismissNotice,
+            Modifier.matchParentSize()
+        )
+    }
 }
