@@ -118,7 +118,7 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
                 Image(painterResource(R.drawable.kids_background), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
         } else if (childMode && theme?.backgroundMode == "original") {
-            Image(painterResource(R.drawable.kids_background), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Image(painterResource(defaultThemeBackground(theme)), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else if (childMode && theme == null && settings.backgroundMode != "color") {
             val uri = settings.backgroundUri
             if (settings.backgroundMode == "image" && !uri.isNullOrBlank()) FullBackground(uri)

@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -324,6 +325,7 @@ internal fun KidThemeEditor(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val configuration = LocalConfiguration.current
 
     var draft by remember {
         mutableStateOf(
@@ -528,11 +530,11 @@ internal fun KidThemeEditor(
                         Modifier
                             .widthIn(max = 300.dp)
                             .fillMaxWidth()
-                            .aspectRatio(9f / 16f)
+                            .aspectRatio(configuration.screenWidthDp.toFloat() / configuration.screenHeightDp.toFloat())
                             .clip(RoundedCornerShape(16.dp))
                     ) {
                         BoxWithConstraints(Modifier.fillMaxSize()) {
-                            val previewScale = (maxWidth / 1080.dp).coerceIn(0.01f, 1f)
+                            val previewScale = (maxWidth.value / configuration.screenWidthDp.toFloat()).coerceIn(0.1f, 1f)
                             val previewDensity = LocalDensity.current
                             CompositionLocalProvider(
                                 LocalDensity provides Density(
@@ -603,8 +605,8 @@ internal fun KidThemeEditor(
                             onClick = { editBackground = true },
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(24.dp)
-                                .size(96.dp)
+                                .padding(12.dp)
+                                .size(48.dp)
                         ) {
                             Icon(
                                 Icons.Default.Edit,
@@ -706,14 +708,14 @@ internal fun KidThemeEditor(
                         Modifier
                             .widthIn(max = 300.dp)
                             .fillMaxWidth()
-                            .aspectRatio(9f / 16f)
+                            .aspectRatio(configuration.screenWidthDp.toFloat() / configuration.screenHeightDp.toFloat())
                             .clip(RoundedCornerShape(16.dp))
                             .pointerInput(Unit) {
                                 detectTapGestures { editSleepBackground = true }
                             }
                     ) {
                         BoxWithConstraints(Modifier.fillMaxSize()) {
-                            val previewScale = (maxWidth / 1080.dp).coerceIn(0.01f, 1f)
+                            val previewScale = (maxWidth.value / configuration.screenWidthDp.toFloat()).coerceIn(0.1f, 1f)
                             val previewDensity = LocalDensity.current
                             CompositionLocalProvider(
                                 LocalDensity provides Density(
@@ -762,8 +764,8 @@ internal fun KidThemeEditor(
                                     onClick = { editSleepBackground = true },
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
-                                        .padding(24.dp)
-                                        .size(96.dp)
+                                        .padding(12.dp)
+                                        .size(48.dp)
                                 ) {
                                     Icon(
                                         Icons.Default.Edit,
