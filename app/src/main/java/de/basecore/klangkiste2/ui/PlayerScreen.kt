@@ -72,6 +72,7 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
     val duration by vm.durationMs.collectAsState()
     val volume by vm.volume.collectAsState()
     val sleepSeconds by vm.sleepSeconds.collectAsState()
+    val tracks by vm.tracks.collectAsState()
     val dailySeconds = if (childMode) remainingListeningSeconds() else null
     val notice = if (childMode) rememberChildListeningNotice(playing, volume) else null
     val preferences = rememberKidsLibraryPreferences()
@@ -96,6 +97,13 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
         else -> Green
     }
     val colorful = childMode && settings.colorfulControls
+    val playRandom: () -> Unit = {
+        val currentId = vm.currentTrackId.value
+        val allowedAge = vm.settings.value.maxAge
+        val candidates = vm.tracks.value.filter { it.isKidsRandomCandidate(allowedAge) }
+        val alternatives = candidates.filterNot { it.track.id == currentId }
+        alternatives.ifEmpty { candidates }.randomOrNull()?.let(vm::playTrack)
+    }
     Box(Modifier.fillMaxSize().background(
         when {
             childMode && theme?.backgroundMode == "color" -> themeColor(theme.background)
@@ -109,12 +117,52 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
             } else {
                 Image(painterResource(R.drawable.kids_background), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
+        } else if (childMode && theme?.backgroundMode == "original") {
+            Image(painterResource(R.drawable.kids_background), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         } else if (childMode && theme == null && settings.backgroundMode != "color") {
             val uri = settings.backgroundUri
             if (settings.backgroundMode == "image" && !uri.isNullOrBlank()) FullBackground(uri)
             else Image(painterResource(R.drawable.kids_background), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
-        BoxWithConstraints(Modifier.fillMaxSize().then(if (childMode) Modifier.windowInsetsPadding(WindowInsets.displayCutout) else Modifier)) {
+        if (childMode && theme != null) {
+            val meta = active?.track?.let { track ->
+                listOfNotNull(track.genre, track.ageRecommendation?.let { "Ab $it J." }, track.runtimeMinutes?.let { "$it min" })
+                    .filter { it.isNotBlank() }.joinToString(" · ")
+            }.orEmpty()
+            val hasRandom = remember(tracks, settings.maxAge) { tracks.any { it.isKidsRandomCandidate(settings.maxAge) } }
+            KidPlayerSurface(
+                theme = theme,
+                state = KidPlayerState(
+                    title = title, meta = meta, playing = playing, volume = volumeLevel,
+                    positionMs = pos, durationMs = duration,
+                    libraryEnabled = settings.libraryEnabled, showDice = showDice, diceEnabled = hasRandom,
+                    sleepSeconds = sleepSeconds.toLong().takeIf { it > 0 }, dailySeconds = dailySeconds,
+                    showBattery = showBattery, battery = batteryLevel,
+                    showWifi = showWifi, wifi = wifiConnected, notice = notice?.message
+                ),
+                actions = KidPlayerActions(
+                    onPlay = {
+                        if (!playing) notice?.onPlayAttempt(volume)
+                        vm.togglePlay()
+                    },
+                    onVolumeDown = { vm.adjustVolume(-.1f) },
+                    onVolumeUp = { vm.adjustVolume(.1f) },
+                    onPrevious = { vm.restartPlaylist() },
+                    onRewind = { vm.skipBack() },
+                    onForward = { vm.skipForward() },
+                    onNext = { vm.nextFileOrCue() },
+                    onLibrary = onOpenLibrary,
+                    onRandom = playRandom,
+                    onSeek = { vm.seekTo(it) }
+                ),
+                cover = { coverModifier ->
+                    Box(coverModifier.shadow(8.dp, coverShape).clip(coverShape).background(Gray).border(3.dp, Color.White, coverShape)) {
+                        CoverArt(active?.track?.coverUri, Modifier.fillMaxSize(), title)
+                    }
+                },
+                modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 12.dp, vertical = 10.dp)
+            )
+        } else BoxWithConstraints(Modifier.fillMaxSize().then(if (childMode) Modifier.windowInsetsPadding(WindowInsets.displayCutout) else Modifier)) {
             val minContentHeight = if (childMode) maxHeight else 0.dp
             val availableWidth = (maxWidth - 24.dp).coerceAtLeast(0.dp)
             val coverSize = if (childMode) minOf(290.dp, availableWidth * .53f, maxHeight * .29f)
@@ -162,22 +210,19 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
                     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 5.dp), contentAlignment = Alignment.Center) {
                         val playSize = (maxWidth * .29f).coerceIn(60.dp, 100.dp)
                         val sideSize = (maxWidth * .19f).coerceIn(48.dp, 70.dp)
-                        val playHex = theme?.let { if (playing) it.pause else it.play }
-                        val downHex = theme?.volumeDown
-                        val upHex = theme?.volumeUp
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             RoundControl(Icons.Default.Remove, "Leiser", sideSize,
-                                downHex?.let(::themeColor) ?: if (colorful) Color(0xFFF1C40F) else Gray,
-                                downHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: Navy) { vm.adjustVolume(-.1f) }
+                                if (colorful) Color(0xFFF1C40F) else Gray,
+                                Navy) { vm.adjustVolume(-.1f) }
                             RoundControl(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "Pause" else "Wiedergabe", playSize,
-                                playHex?.let(::themeColor) ?: if (childMode) Red else Green,
-                                playHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: Color.White) {
+                                if (childMode) Red else Green,
+                                Color.White) {
                                 if (!playing) notice?.onPlayAttempt(volume)
                                 vm.togglePlay()
                             }
                             RoundControl(Icons.Default.Add, "Lauter", sideSize,
-                                upHex?.let(::themeColor) ?: if (colorful) Red else Gray,
-                                upHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: Navy) { vm.adjustVolume(.1f) }
+                                if (colorful) Red else Gray,
+                                Navy) { vm.adjustVolume(.1f) }
                         }
                     }
                     LinearProgressIndicator(progress = { volumeLevel }, modifier = Modifier.fillMaxWidth(.84f).height(16.dp).clip(CircleShape)
@@ -185,23 +230,15 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
                     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
                         val size = minOf((maxWidth * .19f).coerceIn(48.dp, 68.dp), (maxWidth - 24.dp).coerceAtLeast(0.dp) / 4)
                         val iconColor = if (colorful) Color.White else Navy
-                        val previousHex = theme?.previous
-                        val rewindHex = theme?.rewind
-                        val forwardHex = theme?.forward
-                        val nextHex = theme?.next
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             RoundControl(Icons.Default.SkipPrevious, "Hörspiel von vorn", size,
-                                previousHex?.let(::themeColor) ?: if (colorful) Color(0xFF1D719F) else Gray,
-                                previousHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: iconColor, vm::restartPlaylist)
+                                if (colorful) Color(0xFF1D719F) else Gray, iconColor, vm::restartPlaylist)
                             RoundControl(Icons.Default.FastRewind, "30 Sekunden zurück", size,
-                                rewindHex?.let(::themeColor) ?: if (colorful) Color(0xFFB74E3A) else Gray,
-                                rewindHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: iconColor, vm::skipBack)
+                                if (colorful) Color(0xFFB74E3A) else Gray, iconColor, vm::skipBack)
                             RoundControl(Icons.Default.FastForward, "30 Sekunden vor", size,
-                                forwardHex?.let(::themeColor) ?: if (colorful) Color(0xFF834BA4) else Gray,
-                                forwardHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: iconColor, vm::skipForward)
+                                if (colorful) Color(0xFF834BA4) else Gray, iconColor, vm::skipForward)
                             RoundControl(Icons.Default.SkipNext, "Nächstes Kapitel oder nächste Datei", size,
-                                nextHex?.let(::themeColor) ?: if (colorful) Color(0xFF007E83) else Gray,
-                                nextHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: iconColor, vm::nextFileOrCue)
+                                if (colorful) Color(0xFF007E83) else Gray, iconColor, vm::nextFileOrCue)
                         }
                     }
                 }
