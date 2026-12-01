@@ -533,12 +533,7 @@ internal fun KidThemeEditor(
                             val previewScale = maxWidth / 1080.dp
                             Box(
                                 Modifier
-                                    .requiredSize(1080.dp, 1920.dp)
-                                    .graphicsLayer {
-                                        scaleX = previewScale
-                                        scaleY = previewScale
-                                        transformOrigin = TransformOrigin(0f, 0f)
-                                    }
+                                    .fillMaxSize()
                             ) {
                         KidThemeBackground(
                             draft,
@@ -711,12 +706,7 @@ internal fun KidThemeEditor(
                             val previewScale = maxWidth / 1080.dp
                             Box(
                                 Modifier
-                                    .requiredSize(1080.dp, 1920.dp)
-                                    .graphicsLayer {
-                                        scaleX = previewScale
-                                        scaleY = previewScale
-                                        transformOrigin = TransformOrigin(0f, 0f)
-                                    }
+                                    .fillMaxSize()
                             ) {
                                 if (
                                     draft.sleepBackgroundMode == "image" &&
