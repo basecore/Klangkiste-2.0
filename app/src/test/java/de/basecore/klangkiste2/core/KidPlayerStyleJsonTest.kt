@@ -15,7 +15,7 @@ class KidPlayerStyleJsonTest {
 
     @Test fun customStyleRoundTripsWithBackgroundModes() {
         val style = KidPlayerStyle(KidPlayerFont.COMIC_NEUE, 125, KidButtonShape.ROUNDED,
-            mapOf(KidPlayerItem.LIBRARY to KidButtonShape.SQUARE),
+            mapOf(KidPlayerItem.NAVIGATION to KidButtonShape.SQUARE),
             mapOf(KidPlayerItem.COVER to KidPlayerPosition(100, 550)), false)
         val theme = ThemeCodec.parse(ThemeCodec.OCEAN_JSON).getOrThrow()
             .copy(backgroundMode = "original", sleepBackgroundMode = "color").withPlayerStyle(style)
