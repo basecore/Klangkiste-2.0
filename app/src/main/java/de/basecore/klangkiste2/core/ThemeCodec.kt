@@ -1,7 +1,6 @@
 package de.basecore.klangkiste2.core
 
 import org.json.JSONObject
-import java.util.Base64
 import kotlin.math.pow
 
 data class KidTheme(
@@ -19,8 +18,15 @@ data class KidTheme(
     val forward: String,
     val next: String,
     val backgroundMode: String = "color",
-    val sleepBackgroundMode: String = "color"
-)
+    val sleepBackgroundMode: String = "color",
+    val playerStyleJson: String? = null
+) {
+    internal val playerStyle: KidPlayerStyle
+        get() = playerStyleJson?.let { KidPlayerStyleJson.decode(JSONObject(it)) } ?: KidPlayerStyle()
+
+    internal fun withPlayerStyle(style: KidPlayerStyle): KidTheme =
+        copy(playerStyleJson = style.takeUnless { it == KidPlayerStyle() }?.let { KidPlayerStyleJson.encode(it).toString() })
+}
 
 object ThemeCodec {
     const val FORMAT = "klangkiste-theme"
@@ -29,42 +35,24 @@ object ThemeCodec {
     private const val MAX_IMAGE_CHARS = 384 * 1024
     private val colorPattern = Regex("^#[0-9A-Fa-f]{6}$")
 
-    val PRINCESS_JSON = """
-        {
-          "format": "klangkiste-theme",
-          "version": 1,
-          "name": "Prinzessin",
-          "background": "#FFF0F7",
-          "sleepBackground": "#FFE3F1",
-          "buttons": {
-            "play": "#EC4899",
-            "pause": "#DB2777",
-            "volumeUp": "#F472B6",
-            "volumeDown": "#C084FC",
-            "previous": "#A855F7",
-            "rewind": "#F472B6",
-            "forward": "#C084FC",
-            "next": "#9333EA"
-          }
-        }
-    """.trimIndent()
+    val PRINCESS_JSON = preset("Prinzessin", "#FFF0F7", "#FFE3F1",
+        "#EC4899", "#DB2777", "#F472B6", "#C084FC", "#A855F7", "#F472B6", "#C084FC", "#9333EA")
+    val OCEAN_JSON = preset("Ozean", "#EAF6FF", "#DFF3FF",
+        "#0EA5E9", "#0284C7", "#38BDF8", "#60A5FA", "#2563EB", "#38BDF8", "#60A5FA", "#1D4ED8")
 
-    val OCEAN_JSON = """
+    private fun preset(name: String, background: String, sleep: String, vararg colors: String): String = """
         {
-          "format": "klangkiste-theme",
-          "version": 1,
-          "name": "Ozean",
-          "background": "#EAF6FF",
-          "sleepBackground": "#DFF3FF",
+          "format": "$FORMAT",
+          "version": $VERSION,
+          "name": "$name",
+          "background": "$background",
+          "sleepBackground": "$sleep",
+          "backgroundMode": "original",
           "buttons": {
-            "play": "#0EA5E9",
-            "pause": "#0284C7",
-            "volumeUp": "#38BDF8",
-            "volumeDown": "#60A5FA",
-            "previous": "#2563EB",
-            "rewind": "#38BDF8",
-            "forward": "#60A5FA",
-            "next": "#1D4ED8"
+            "play": "${colors[0]}", "pause": "${colors[1]}",
+            "volumeUp": "${colors[2]}", "volumeDown": "${colors[3]}",
+            "previous": "${colors[4]}", "rewind": "${colors[5]}",
+            "forward": "${colors[6]}", "next": "${colors[7]}"
           }
         }
     """.trimIndent()
@@ -78,64 +66,42 @@ object ThemeCodec {
         require(name.isNotEmpty() && name.length <= 40) { "Der Theme-Name fehlt oder ist zu lang." }
         val background = validColor(root.optString("background"), "Hintergrund")
         val sleepBackground = validColor(root.optString("sleepBackground"), "Schlaf-Hintergrund")
-        val backgroundMode = validMode(root.optString("backgroundMode", "color"), "Hintergrund")
-        val sleepBackgroundMode = validMode(root.optString("sleepBackgroundMode", "color"), "Schlaf-Hintergrund")
         val buttons = root.optJSONObject("buttons") ?: error("Tastenfarben fehlen.")
-        val image = root.optString("backgroundImageBase64").takeIf { it.isNotBlank() }
-        image?.let {
-            require(it.length <= MAX_IMAGE_CHARS) { "Das Hintergrundbild ist zu groß." }
-            require(isSupportedImage(it)) { "Das Hintergrundbild wird nicht unterstützt." }
-        }
-        val sleepImage = root.optString("sleepBackgroundImageBase64").takeIf { it.isNotBlank() }
-        sleepImage?.let {
-            require(it.length <= MAX_IMAGE_CHARS) { "Das Schlaf-Hintergrundbild ist zu groß." }
-            require(isSupportedImage(it)) { "Das Schlaf-Hintergrundbild wird nicht unterstützt." }
-        }
+        val image = validImage(root, "backgroundImageBase64", "Hintergrundbild")
+        val sleepImage = validImage(root, "sleepBackgroundImageBase64", "Schlaf-Hintergrundbild")
+        val style = if (root.has("playerStyle")) KidPlayerStyleJson.decode(root.getJSONObject("playerStyle")) else KidPlayerStyle()
         KidTheme(
-            name = name,
-            background = background,
-            backgroundImageBase64 = image,
-            sleepBackground = sleepBackground,
-            sleepBackgroundImageBase64 = sleepImage,
-            backgroundMode = backgroundMode,
-            sleepBackgroundMode = sleepBackgroundMode,
-            play = validColor(buttons.optString("play"), "Wiedergabe"),
-            pause = validColor(buttons.optString("pause"), "Pause"),
-            volumeUp = validColor(buttons.optString("volumeUp"), "Lauter"),
-            volumeDown = validColor(buttons.optString("volumeDown"), "Leiser"),
-            previous = validColor(buttons.optString("previous"), "Zum Anfang"),
-            rewind = validColor(buttons.optString("rewind"), "Zurück"),
-            forward = validColor(buttons.optString("forward"), "Vor"),
-            next = validColor(buttons.optString("next"), "Weiter")
-        )
+            name, background, image, sleepBackground, sleepImage,
+            validColor(buttons.optString("play"), "Wiedergabe"),
+            validColor(buttons.optString("pause"), "Pause"),
+            validColor(buttons.optString("volumeUp"), "Lauter"),
+            validColor(buttons.optString("volumeDown"), "Leiser"),
+            validColor(buttons.optString("previous"), "Zum Anfang"),
+            validColor(buttons.optString("rewind"), "Zurück"),
+            validColor(buttons.optString("forward"), "Vor"),
+            validColor(buttons.optString("next"), "Weiter"),
+            validMode(root.optString("backgroundMode", "color"), "Hintergrund"),
+            validMode(root.optString("sleepBackgroundMode", "color"), "Schlaf-Hintergrund")
+        ).withPlayerStyle(style)
     }
 
     fun serialize(theme: KidTheme): String {
-        val buttons = JSONObject()
-            .put("play", theme.play)
-            .put("pause", theme.pause)
-            .put("volumeUp", theme.volumeUp)
-            .put("volumeDown", theme.volumeDown)
-            .put("previous", theme.previous)
-            .put("rewind", theme.rewind)
-            .put("forward", theme.forward)
-            .put("next", theme.next)
-        val root = JSONObject()
-            .put("format", FORMAT)
-            .put("version", VERSION)
-            .put("name", theme.name)
-            .put("background", theme.background)
-            .put("sleepBackground", theme.sleepBackground)
-            .put("backgroundMode", theme.backgroundMode)
-            .put("sleepBackgroundMode", theme.sleepBackgroundMode)
+        val buttons = JSONObject().put("play", theme.play).put("pause", theme.pause)
+            .put("volumeUp", theme.volumeUp).put("volumeDown", theme.volumeDown)
+            .put("previous", theme.previous).put("rewind", theme.rewind)
+            .put("forward", theme.forward).put("next", theme.next)
+        val root = JSONObject().put("format", FORMAT).put("version", VERSION).put("name", theme.name)
+            .put("background", theme.background).put("sleepBackground", theme.sleepBackground)
+            .put("backgroundMode", theme.backgroundMode).put("sleepBackgroundMode", theme.sleepBackgroundMode)
+            .put("buttons", buttons)
         theme.backgroundImageBase64?.takeIf { it.isNotBlank() }?.let { root.put("backgroundImageBase64", it) }
         theme.sleepBackgroundImageBase64?.takeIf { it.isNotBlank() }?.let { root.put("sleepBackgroundImageBase64", it) }
-        root.put("buttons", buttons)
+        theme.playerStyle.takeUnless { it == KidPlayerStyle() }?.let { root.put("playerStyle", KidPlayerStyleJson.encode(it)) }
         return root.toString(2)
     }
 
     fun foregroundFor(hex: String): String {
-        val rgb = parseRgb(hex)
+        val rgb = hex.removePrefix("#").chunked(2).map { it.toInt(16) }
         val luminance = 0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2])
         return if (luminance > 0.34) "#111111" else "#FFFFFF"
     }
@@ -151,18 +117,14 @@ object ThemeCodec {
         return value.uppercase()
     }
 
-    private fun isSupportedImage(base64: String): Boolean {
-        val clean = base64.replace(Regex("\\s"), "")
-        return clean.startsWith("iVBORw0KGgo") || clean.startsWith("/9j/") || clean.startsWith("UklGR")
-    }
-
-    private fun parseRgb(hex: String): IntArray {
-        val clean = hex.removePrefix("#")
-        return intArrayOf(
-            clean.substring(0, 2).toInt(16),
-            clean.substring(2, 4).toInt(16),
-            clean.substring(4, 6).toInt(16)
-        )
+    private fun validImage(root: JSONObject, field: String, label: String): String? {
+        val image = root.optString(field).takeIf { it.isNotBlank() } ?: return null
+        require(image.length <= MAX_IMAGE_CHARS) { "Das $label ist zu groß." }
+        val clean = image.replace(Regex("\\s"), "")
+        require(clean.startsWith("iVBORw0KGgo") || clean.startsWith("/9j/") || clean.startsWith("UklGR")) {
+            "Das $label wird nicht unterstützt."
+        }
+        return image
     }
 
     private fun linear(channel: Int): Double {
