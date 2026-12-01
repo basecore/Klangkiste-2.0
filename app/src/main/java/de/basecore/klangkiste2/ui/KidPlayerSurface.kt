@@ -217,6 +217,7 @@ private fun Slot(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun KidPlayerSurface(
     theme: KidTheme,
@@ -257,24 +258,54 @@ internal fun KidPlayerSurface(
 
             Layout(
                 content = {
-                    if (state.libraryEnabled) S(KidPlayerItem.LIBRARY) {
-                        KidButton(Icons.Default.LibraryMusic, "Bibliothek", 48.dp, Color.White.copy(alpha = .85f), KidNavy, style.shapeFor(KidPlayerItem.LIBRARY).toShape(), true, actions.onLibrary)
+                    S(KidPlayerItem.NAVIGATION) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (state.libraryEnabled) {
+                                KidButton(
+                                    Icons.Default.LibraryMusic, "Bibliothek", 48.dp,
+                                    Color.White.copy(alpha = .85f), KidNavy,
+                                    style.shapeFor(KidPlayerItem.NAVIGATION).toShape(), true, actions.onLibrary
+                                )
+                            }
+                            if (state.showDice) {
+                                KidButton(
+                                    Icons.Default.Casino, "Zufälliges Hörspiel", 48.dp,
+                                    Color.White.copy(alpha = .85f), KidNavy,
+                                    style.shapeFor(KidPlayerItem.NAVIGATION).toShape(), state.diceEnabled, actions.onRandom
+                                )
+                            }
+                        }
                     }
-                    if (state.showDice) S(KidPlayerItem.RANDOM) {
-                        KidButton(Icons.Default.Casino, "Zufälliges Hörspiel", 48.dp, Color.White.copy(alpha = .85f), KidNavy, style.shapeFor(KidPlayerItem.RANDOM).toShape(), state.diceEnabled, actions.onRandom)
-                    }
-                    if (state.showBattery) S(KidPlayerItem.BATTERY) {
-                        KidStatusBadge(Icons.Default.BatteryFull, "Akku: ${state.battery ?: "unbekannt"} Prozent", if ((state.battery ?: 100) <= 20) KidRed else Color(0xFF55D993))
-                    }
-                    if (state.showWifi) S(KidPlayerItem.WIFI) {
-                        val ok = state.wifi == true
-                        KidStatusBadge(if (ok) Icons.Default.Wifi else Icons.Default.WifiOff, if (ok) "WLAN verbunden" else "Kein WLAN verbunden", if (ok) Color(0xFF55D993) else Color(0xFFFFAD5A))
-                    }
-                    state.sleepSeconds?.let { seconds ->
-                        S(KidPlayerItem.SLEEP_TIMER) { KidTimerBadge(seconds, Icons.Default.Bedtime, Color(0xFFF1C40F)) }
-                    }
-                    state.dailySeconds?.let { seconds ->
-                        S(KidPlayerItem.LISTENING_TIMER) { KidTimerBadge(seconds, Icons.Default.Timer, Color(0xFF74B9FF)) }
+                    S(KidPlayerItem.STATUS) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            state.sleepSeconds?.let { seconds ->
+                                KidTimerBadge(seconds, Icons.Default.Bedtime, Color(0xFFF1C40F))
+                            }
+                            state.dailySeconds?.let { seconds ->
+                                KidTimerBadge(seconds, Icons.Default.Timer, Color(0xFF74B9FF))
+                            }
+                            if (state.showBattery) {
+                                KidStatusBadge(
+                                    Icons.Default.BatteryFull,
+                                    "Akku: ${state.battery ?: "unbekannt"} Prozent",
+                                    if ((state.battery ?: 100) <= 20) KidRed else Color(0xFF55D993)
+                                )
+                            }
+                            if (state.showWifi) {
+                                val ok = state.wifi == true
+                                KidStatusBadge(
+                                    if (ok) Icons.Default.Wifi else Icons.Default.WifiOff,
+                                    if (ok) "WLAN verbunden" else "Kein WLAN verbunden",
+                                    if (ok) Color(0xFF55D993) else Color(0xFFFFAD5A)
+                                )
+                            }
+                        }
                     }
                     S(KidPlayerItem.AUDIOBOOK_TEXT) {
                         Column(Modifier.width(w * .9f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
