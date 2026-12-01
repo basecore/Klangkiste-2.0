@@ -37,6 +37,23 @@ jobs:
           install -m 0644 "$src/assets/icons/icon.png" "$res/drawable-nodpi/klangkiste_icon.png"
           rm -f "$res/drawable-nodpi/background_sleep.webp"
           install -m 0644 "$src/assets/img/background_sleep.png" "$res/drawable-nodpi/background_sleep.png"
+      - name: Stage open-license fonts
+        shell: bash
+        run: |
+          set -u
+          dir=app/src/main/assets/fonts
+          base=https://raw.githubusercontent.com/google/fonts/main/ofl
+          install -d "$dir"
+          fetch() {
+            curl -fsSL --retry 3 "$base/$1" -o "$dir/$2" || echo "::warning::Schrift $2 konnte nicht geladen werden; die App nutzt dann die Systemschrift."
+          }
+          fetch comicneue/ComicNeue-Regular.ttf ComicNeue-Regular.ttf
+          fetch comicneue/OFL.txt OFL-ComicNeue.txt
+          fetch "nunito/Nunito%5Bwght%5D.ttf" Nunito.ttf
+          fetch nunito/OFL.txt OFL-Nunito.txt
+          fetch atkinsonhyperlegible/AtkinsonHyperlegible-Regular.ttf AtkinsonHyperlegible-Regular.ttf
+          fetch atkinsonhyperlegible/OFL.txt OFL-AtkinsonHyperlegible.txt
+          ls -l "$dir"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
