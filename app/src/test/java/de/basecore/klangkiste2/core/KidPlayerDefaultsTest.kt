@@ -13,7 +13,7 @@ class KidPlayerDefaultsTest {
     @Test
     fun defaultsStayInsideTheAreaAndLeaveTheParentCornerFree() {
         DefaultKidPositions.values.forEach { assertTrue(it.x in 0..1000 && it.y in 0..1000) }
-        assertTrue(DefaultKidPositions.getValue(KidPlayerItem.WIFI).x <= 800)
-        assertTrue(DefaultKidPositions.getValue(KidPlayerItem.BATTERY).x <= 800)
+        assertTrue(DefaultKidPositions.getValue(KidPlayerItem.NAVIGATION).x <= 800)
+        assertTrue(DefaultKidPositions.getValue(KidPlayerItem.STATUS).x <= 800)
     }
 }
