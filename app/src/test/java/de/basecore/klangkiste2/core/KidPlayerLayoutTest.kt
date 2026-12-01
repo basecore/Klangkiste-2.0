@@ -31,7 +31,7 @@ class KidPlayerLayoutTest {
         val reset = style.resetPositions()
         assertEquals(style.copy(positions = emptyMap()), reset)
         assertEquals(KidButtonShape.SQUARE, reset.shapeFor(KidPlayerItem.PLAYBACK))
-        assertEquals(KidButtonShape.ROUNDED, reset.shapeFor(KidPlayerItem.LIBRARY))
+        assertEquals(KidButtonShape.ROUNDED, reset.shapeFor(KidPlayerItem.NAVIGATION))
     }
 
     @Test
