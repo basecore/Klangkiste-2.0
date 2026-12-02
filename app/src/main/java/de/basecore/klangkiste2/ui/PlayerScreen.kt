@@ -15,7 +15,6 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -43,11 +42,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import de.basecore.klangkiste2.KlangKisteViewModel
 import de.basecore.klangkiste2.R
 import de.basecore.klangkiste2.core.DailyListeningLedger
 import de.basecore.klangkiste2.core.ThemeCodec
+import de.basecore.klangkiste2.core.batteryPercent
 import de.basecore.klangkiste2.data.AppSettingsEntity
 import de.basecore.klangkiste2.data.TrackWithAudio
 import java.time.ZonedDateTime
@@ -137,7 +136,7 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
                     positionMs = pos, durationMs = duration,
                     libraryEnabled = settings.libraryEnabled, showDice = showDice, diceEnabled = hasRandom,
                     sleepSeconds = sleepSeconds.toLong().takeIf { it > 0 }, dailySeconds = dailySeconds,
-                    showBattery = showBattery, battery = batteryLevel,
+                    showBattery = showBattery, battery = batteryLevel, batteryDetailsEnabled = true,
                     showWifi = showWifi, wifi = wifiConnected, notice = notice?.message
                 ),
                 actions = KidPlayerActions(
@@ -175,16 +174,20 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if ((childMode && settings.libraryEnabled) || showDice || sleepSeconds > 0 || dailySeconds != null || showBattery || showWifi) {
                         if (childMode) {
-                            Row(Modifier.fillMaxWidth().padding(end = 60.dp).heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (settings.libraryEnabled || showDice) {
+                                FlowRow(Modifier.fillMaxWidth().padding(end = 60.dp).heightIn(min = 48.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     if (settings.libraryEnabled) RoundControl(Icons.Default.LibraryMusic, "Bibliothek", 48.dp, Color.White.copy(alpha = .85f), Navy, onOpenLibrary)
                                     if (showDice) DicePlayerControl(vm, settings.maxAge)
                                 }
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                            }
+                            if (showBattery || showWifi || sleepSeconds > 0 || dailySeconds != null) {
+                                FlowRow(Modifier.fillMaxWidth().padding(end = 60.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (showBattery) BatteryStatusBadge(batteryLevel, interactive = true)
+                                    if (showWifi) StatusBadge(if (wifiConnected == true) Icons.Default.Wifi else Icons.Default.WifiOff, if (wifiConnected == true) "WLAN verbunden" else "Kein WLAN verbunden", if (wifiConnected == true) Color(0xFF55D993) else Color(0xFFFFAD5A))
                                     if (sleepSeconds > 0) TimerBadge(sleepSeconds.toLong(), Icons.Default.Bedtime, Color(0xFFF1C40F))
                                     dailySeconds?.let { TimerBadge(it, Icons.Default.Timer, Color(0xFF74B9FF)) }
-                                    if (showBattery) StatusBadge(Icons.Default.BatteryFull, "Akku: ${batteryLevel ?: "unbekannt"} Prozent", if ((batteryLevel ?: 100) <= 20) Color(0xFFFF4757) else Color(0xFF55D993))
-                                    if (showWifi) StatusBadge(if (wifiConnected == true) Icons.Default.Wifi else Icons.Default.WifiOff, if (wifiConnected == true) "WLAN verbunden" else "Kein WLAN verbunden", if (wifiConnected == true) Color(0xFF55D993) else Color(0xFFFFAD5A))
                                 }
                             }
                         } else {
@@ -343,21 +346,22 @@ private fun FullBackground(uri: String) {
 @Composable
 private fun produceBatteryLevel(enabled: Boolean): State<Int?> {
     val context = LocalContext.current
-    return produceState(initialValue = null, enabled) {
-        if (!enabled) {
-            value = null
-            return@produceState
-        }
-        val manager = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
-        value = manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 1..100 }
+    return produceState<Int?>(null, context, enabled) {
+        value = null
+        if (!enabled) return@produceState
+
+        fun Intent.percent(): Int? = batteryPercent(
+            getIntExtra(BatteryManager.EXTRA_LEVEL, -1), getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        )
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-                val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-                if (level >= 0 && scale > 0) value = ((level * 100) / scale)
+                if (intent.action == Intent.ACTION_BATTERY_CHANGED) value = intent.percent()
             }
         }
-        ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        // ACTION_BATTERY_CHANGED is a protected, sticky system broadcast.
+        val current = context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        value = current?.percent() ?: context.getSystemService(BatteryManager::class.java)
+            ?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 }
         awaitDispose { context.unregisterReceiver(receiver) }
     }
 }

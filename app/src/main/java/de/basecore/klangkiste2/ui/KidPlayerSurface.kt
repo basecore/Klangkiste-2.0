@@ -63,6 +63,7 @@ internal class KidPlayerState(
     val dailySeconds: Long? = null,
     val showBattery: Boolean = false,
     val battery: Int? = null,
+    val batteryDetailsEnabled: Boolean = false,
     val showWifi: Boolean = false,
     val wifi: Boolean? = null,
     val notice: String? = null
@@ -506,14 +507,9 @@ internal fun KidPlayerSurface(
 
                     if (state.showBattery) {
                         S(KidPlayerItem.BATTERY) {
-                            KidStatusBadge(
-                                Icons.Default.BatteryFull,
-                                "Akku: ${state.battery ?: "unbekannt"} Prozent",
-                                if ((state.battery ?: 100) <= 20) {
-                                    KidRed
-                                } else {
-                                    Color(0xFF55D993)
-                                }
+                            BatteryStatusBadge(
+                                state.battery,
+                                interactive = state.batteryDetailsEnabled && hooks == null
                             )
                         }
                     }
