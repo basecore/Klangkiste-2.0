@@ -26,7 +26,7 @@ Falls die Sprachausgabe später erweitert wird, kann diese Standardzuordnung ang
 ## APK herunterladen
 
 1. Öffne [GitHub Releases](https://github.com/basecore/Klangkiste-2.0/releases). Wähle die reguläre Veröffentlichung, sobald verfügbar, und lade die `.apk` unter **Assets** herunter. Ein Eintrag mit „Pre-release“ ist eine Vorschau. Die automatisch erzeugten Quellcode-Archive sind keine Installationsdateien.
-2. Die aktuelle Debug-Vorschau ist [**v2.0.0-preview.8**](https://github.com/basecore/Klangkiste-2.0/releases/tag/v2.0.0-preview.8) mit dem neuen Kinderplayer-Design-Editor. Die APK `KlangKiste-2.0.0-preview.8-debug.apk` steht dort unter **Assets**. Frühere Vorschauen bleiben auf der Releases-Seite verfügbar.
+2. Die aktuelle Debug-Vorschau ist [**v2.0.0-preview.9**](https://github.com/basecore/Klangkiste-2.0/releases/tag/v2.0.0-preview.9) mit Unterstützung für in MP3-Dateien eingebettete Coverbilder. Die APK `KlangKiste-2.0.0-preview.9-debug.apk` steht dort unter **Assets**. Frühere Vorschauen bleiben auf der Releases-Seite verfügbar.
 3. Öffne die APK auf dem Gerät. Erlaube bei Bedarf die Installation aus dieser Quelle nur der dafür verwendeten vertrauenswürdigen App.
 4. Vor dem Wechsel von einer Debug-Vorschau auf eine anders signierte APK: JSON exportieren und Audiodateien separat sichern. Bei abweichender Signatur ist kein direktes Update möglich. Eine Deinstallation löscht die App-Daten, auch intern kopierte Medien. Hinweise: [Datenmigration](docs/DATA-MIGRATION.md).
 
@@ -47,7 +47,7 @@ Voraussetzungen: Android 8.0 (API 26) oder neuer; Zielversion Android 15 (API 35
 | Kinderplayer | Große, optional bunte Bedienelemente, optionale Bibliothek und Würfel-Taste, wählbarer Hintergrund mit Farbpalette, Schlafansicht, Hintergrundwiedergabe und Wiederaufnahme des Hörfortschritts. Im Design-Editor lassen sich Tastenfarben und -formen, Schriftart, Textgröße und die Position der Elemente ändern. Die Designs „Prinzessin“ und „Ozean“ bringen eigene Hintergründe mit. |
 | Kinderbibliothek | Sammlungskacheln mit bis zu vier verschiedenen Covern und der Anzahl der Hörspiele. Eigene Übercover bleiben erhalten. Titel ohne Bereich bleiben sichtbar; „Alle Titel einzeln“ öffnet die flache Ansicht. |
 | NFC | Tags im Elternbereich einem Titel zuordnen und im Kindermodus zum Start ans Handy halten. Die Zuordnung liegt in der App; der Tag enthält nicht das Hörspiel. |
-| Bibliothek | Dateien und Ordner mit Vorschau importieren, suchen, Titel nach Alter filtern und mehrere Titel auswählen. Audiodateien können verknüpft oder in den App-Speicher kopiert werden. Wiedergabelisten und CUE-Sprungmarken werden unterstützt. |
+| Bibliothek | Dateien und Ordner mit Vorschau importieren, suchen, Titel nach Alter filtern und mehrere Titel auswählen. Audiodateien können verknüpft oder in den App-Speicher kopiert werden. Wiedergabelisten und CUE-Sprungmarken werden unterstützt. Eingebettete Coverbilder in MP3-Dateien – JPEG oder PNG – werden beim Import als Cover übernommen, sofern keine separate Coverdatei vorhanden ist. |
 | Hörregeln | Eigene Einstellungskarte für Wiedergabefenster, Ruhezeiten und Tageslimits je Wochentag. Resthörzeit und Sperrhinweise im Kindermodus, Abblenddauer und globaler Altersfilter. Titel ohne Altersempfehlung bleiben erlaubt. Eigene Sprachansagen für Ruhezeit, aufgebrauchtes Hörzeitlimit und Gute Nacht lassen sich im Elternbereich aufnehmen, anhören, ersetzen und zurücksetzen. Die Ansage zur maximalen Lautstärke bleibt unverändert. |
 | Schlaf-Timer und Display | Timer nach Zeit oder Anzahl der Hörspiele, Displayoptionen und Stromsparansicht beim Umdrehen. |
 | Elternbereich | Einmaliger Hinweis zur Rückkehr aus dem Kindermodus und eine optionale vierstellige PIN mit Wartezeiten nach Fehlversuchen. Dazu Nutzungsstatistik, Lautstärkebegrenzung und Testton, Prüfung auf eine deutsche Vorlesestimme und Android-App-Pinning. |
@@ -102,6 +102,10 @@ Im Elternbereich zeigt die Speicherübersicht jetzt den internen Speicher und �
 ### Umgesetzt: Fehler im Kindermodus
 
 Fehler im Kindermodus werden sofort angesagt und im Elternbereich sichtbar gemacht. Eine Ansage wird nicht unnötig wiederholt. Die Funktion ist mit [PR #19](https://github.com/basecore/Klangkiste-2.0/pull/19) in `main` übernommen.
+
+### Umgesetzt: Eingebettete MP3-Cover
+
+Beim Import wird nun auch ein in einer MP3-Datei eingebettetes Coverbild (`APIC`) verwendet, wenn keine separate Coverdatei oder Remote-URL vorhanden ist. JPEG- und PNG-Bilder werden erkannt, lokal verwaltet gespeichert und im Eltern- sowie Kinderbereich angezeigt. Die Funktion ist mit [PR #43](https://github.com/basecore/Klangkiste-2.0/pull/43) in `main` übernommen. Der [Debug-Build des Feature-Commits](https://github.com/basecore/Klangkiste-2.0/actions/runs/46975759599) war erfolgreich; der Gerätetest wurde bestätigt.
 
 ### Umgesetzt: Kinderplayer-Design-Editor
 
