@@ -58,7 +58,6 @@ fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
     val active = tracks.firstOrNull { it.track.id == currentId }
     val snack = remember { SnackbarHostState() }
     var pageName by rememberSaveable { mutableStateOf(ParentPage.ADMIN.name) }
-    var playlistsOpen by rememberSaveable { mutableStateOf(false) }
     var showHint by rememberSaveable { mutableStateOf(false) }
     var showPin by remember { mutableStateOf(false) }
     val page = ParentPage.entries.firstOrNull { it.name == pageName } ?: ParentPage.ADMIN
@@ -145,19 +144,8 @@ fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
                         }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             when (page) {
-                                ParentPage.ADMIN -> Column(Modifier.fillMaxSize()) {
-                                    Card(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                                        colors = CardDefaults.cardColors(containerColor = Color(0xFF42494C), contentColor = Color.White)
-                                    ) {
-                                        TextButton(onClick = { playlistsOpen = !playlistsOpen }, modifier = Modifier.fillMaxWidth()) {
-                                            Text((if (playlistsOpen) "▾  " else "▸  ") + "Playlists")
-                                        }
-                                    }
-                                    if (playlistsOpen) {
-                                        Box(Modifier.weight(1f).fillMaxWidth()) { NfcPlaylistsScreen(viewModel, tracks) }
-                                    }
-                                    Box(Modifier.weight(1f).fillMaxWidth()) { AdminScreen(viewModel, tracks, onPinApp) }
+                                ParentPage.ADMIN -> Box(Modifier.fillMaxSize()) {
+                                    AdminScreen(viewModel, tracks, onPinApp)
                                 }
                                 ParentPage.SETTINGS -> SettingsScreen(viewModel, settings, onPinApp, mode, access) {
                                     storedMode = it

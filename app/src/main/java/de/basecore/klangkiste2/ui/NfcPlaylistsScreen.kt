@@ -28,6 +28,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -78,7 +79,7 @@ private suspend fun addTracksInOrder(context: Context, playlistId: String, track
 }
 
 @Composable
-fun NfcPlaylistsScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>) {
+fun NfcPlaylistsScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, compact: Boolean = false) {
     val context = LocalContext.current
     val playlists by vm.nfcPlaylists.collectAsState()
     val candidates by vm.candidates.collectAsState()
@@ -125,7 +126,7 @@ fun NfcPlaylistsScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>) {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().then(if (compact) Modifier else Modifier.fillMaxSize()).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -145,7 +146,7 @@ fun NfcPlaylistsScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>) {
         if (playlists.isEmpty()) {
             Text("Noch keine Playlist vorhanden.")
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = if (compact) Modifier.heightIn(max = 420.dp) else Modifier.fillMaxSize()) {
             lazyItems(playlists, key = { it.playlist.id }) { playlist ->
                 NfcPlaylistCard(
                     playlist = playlist,
@@ -201,6 +202,7 @@ fun NfcPlaylistsScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>) {
     }
     addTarget?.let { playlist ->
         var query by remember { mutableStateOf("") }
+        var selected by remember { mutableStateOf(setOf<String>()) }
         val available = tracks
             .filter { it.audioParts.isNotEmpty() }
             .filter { track -> playlist.items.none { it.trackId == track.track.id } }
@@ -227,17 +229,28 @@ fun NfcPlaylistsScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>) {
                     }
                     LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
                         lazyItems(available, key = { it.track.id }) { track ->
-                            TextButton(onClick = {
-                                vm.addTrackToNfcPlaylist(playlist.playlist.id, track.track.id)
-                                addTarget = null
-                            }) {
-                                Text(track.track.title)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = track.track.id in selected,
+                                    onCheckedChange = { checked ->
+                                        selected = if (checked) selected + track.track.id else selected - track.track.id
+                                    }
+                                )
+                                Text(track.track.title, modifier = Modifier.weight(1f))
                             }
                         }
                     }
                 }
             },
-            confirmButton = {},
+            confirmButton = {
+                Button(
+                    onClick = {
+                        selected.forEach { vm.addTrackToNfcPlaylist(playlist.playlist.id, it) }
+                        addTarget = null
+                    },
+                    enabled = selected.isNotEmpty()
+                ) { Text("Übernehmen") }
+            },
             dismissButton = { TextButton(onClick = { addTarget = null }) { Text("Abbrechen") } }
         )
     }
@@ -390,6 +403,36 @@ private fun PlaylistNameDialog(
                 enabled = name.isNotBlank()
             ) { Text("Speichern") }
         },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } }
+    )
+}
+
+@Composable
+fun AddTrackToPlaylistDialog(
+    trackId: String,
+    playlists: List<NfcPlaylistWithItems>,
+    tracks: List<TrackWithAudio>,
+    onDismiss: () -> Unit,
+    onAdd: (String) -> Unit
+) {
+    val track = tracks.firstOrNull { it.track.id == trackId }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Zur Playlist hinzufügen") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(track?.track?.title ?: "Titel")
+                if (playlists.isEmpty()) Text("Noch keine Playlist vorhanden.")
+                LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
+                    lazyItems(playlists, key = { it.playlist.id }) { playlist ->
+                        TextButton(onClick = { onAdd(playlist.playlist.id) }) {
+                            Text(playlist.playlist.name)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } }
     )
 }
