@@ -2,10 +2,12 @@ package de.basecore.klangkiste2
 
 import android.content.Context
 import android.content.Intent
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import androidx.room.withTransaction
 import de.basecore.klangkiste2.core.CueParser
+import de.basecore.klangkiste2.core.CoverImage
 import de.basecore.klangkiste2.core.ErrorMessages
 import de.basecore.klangkiste2.core.ErrorReport
 import de.basecore.klangkiste2.data.*
@@ -80,6 +82,7 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
     val parts=c.audioFiles.mapIndexed{i,file->AudioPartEntity(trackId=id,position=i,uriString=storePicked(file,copyToManaged,"audio"),displayName=file.name,managedCopy=copyToManaged)}
     var coverUri=c.cover?.let{storePicked(it,copyToManaged,"covers")}
     if(coverUri==null&&c.remoteCoverUrl?.startsWith("https://")==true)coverUri=runCatching{downloadToManaged(c.remoteCoverUrl,c.coverFileName?:"cover.jpg","covers")}.getOrNull()
+    if(coverUri==null)coverUri=extractEmbeddedCover(c.audioFiles.firstOrNull())
     val cueText=c.cue?.let{runCatching{readText(Uri.parse(it.uriString))}.getOrNull()}?:c.remoteCueUrl?.takeIf{it.startsWith("https://")}?.let{runCatching{fetchText(it)}.getOrNull()}
     val cueJson=cueText?.let{JSONArray(CueParser.parse(it).map{ch->JSONObject().put("title",ch.title).put("time",ch.timeSeconds)}).toString()}
     val expected=c.expectedAudioNames.ifEmpty{c.audioFiles.map{it.name}}
@@ -158,6 +161,24 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
   }.onFailure{onError(ErrorMessages.importFailed("Online-Beispiele: ${it.message}. Prüfe die Internetverbindung."))}
  }}
 
+ private suspend fun extractEmbeddedCover(doc:PickedDocument?):String?{
+  if(doc==null)return null
+  return withContext(Dispatchers.IO){
+   runCatching{
+    val retriever=MediaMetadataRetriever()
+    try{
+     retriever.setDataSource(app,Uri.parse(doc.uriString))
+     val bytes=retriever.embeddedPicture?:return@runCatching null
+     val extension=CoverImage.embeddedCoverExtension(bytes)
+     val target=managedFile("covers","embedded-cover.$extension")
+     target.outputStream().use{it.write(bytes)}
+     Uri.fromFile(target).toString()
+    }finally{
+     retriever.release()
+    }
+   }.getOrNull()
+  }
+ }
  private suspend fun walkTree(uri:Uri):List<PickedDocument> = withContext(Dispatchers.IO){
   val root=DocumentFile.fromTreeUri(app,uri)?:return@withContext emptyList();val out=mutableListOf<PickedDocument>()
   fun walk(dir:DocumentFile,parent:String){dir.listFiles().forEach{child->val name=child.name?:return@forEach;val path=if(parent.isBlank())name else "$parent/$name";if(child.isDirectory)walk(child,path)else out+=PickedDocument(child.uri.toString(),name,path)}}
