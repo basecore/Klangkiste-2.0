@@ -57,18 +57,85 @@ edits = [
 ),
 (
 "app/src/main/java/de/basecore/klangkiste2/ui/NfcPlaylistsScreen.kt",
-"                        lazyItems(available, key = { it.track.id }) { track ->\n                            TextButton(onClick = {\n                                vm.addTrackToNfcPlaylist(playlist.playlist.id, track.track.id)\n                                addTarget = null\n                            }) {\n                                Text(track.track.title)\n                            }\n                        }\n",
-"                        lazyItems(available, key = { it.track.id }) { track ->\n                            Row(verticalAlignment = Alignment.CenterVertically) {\n                                Checkbox(\n                                    checked = track.track.id in selected,\n                                    onCheckedChange = { checked ->\n                                        selected = if (checked) selected + track.track.id else selected - track.track.id\n                                    }\n                                )\n                                Text(track.track.title, modifier = Modifier.weight(1f))\n                            }\n                        }\n"
+'''                        lazyItems(available, key = { it.track.id }) { track ->
+                            TextButton(onClick = {
+                                vm.addTrackToNfcPlaylist(playlist.playlist.id, track.track.id)
+                                addTarget = null
+                            }) {
+                                Text(track.track.title)
+                            }
+                        }
+''',
+'''                        lazyItems(available, key = { it.track.id }) { track ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = track.track.id in selected,
+                                    onCheckedChange = { checked ->
+                                        selected = if (checked) selected + track.track.id else selected - track.track.id
+                                    }
+                                )
+                                Text(track.track.title, modifier = Modifier.weight(1f))
+                            }
+                        }
+'''
 ),
 (
 "app/src/main/java/de/basecore/klangkiste2/ui/NfcPlaylistsScreen.kt",
-"            confirmButton = {},\n            dismissButton = { TextButton(onClick = { addTarget = null }) { Text(\"Abbrechen\") } }\n",
-"            confirmButton = {\n                Button(\n                    onClick = {\n                        selected.forEach { vm.addTrackToNfcPlaylist(playlist.playlist.id, it) }\n                        addTarget = null\n                    },\n                    enabled = selected.isNotEmpty()\n                ) { Text(\"Übernehmen\") }\n            },\n            dismissButton = { TextButton(onClick = { addTarget = null }) { Text(\"Abbrechen\") } }\n"
+'''            confirmButton = {},
+            dismissButton = { TextButton(onClick = { addTarget = null }) { Text("Abbrechen") } }
+''',
+'''            confirmButton = {
+                Button(
+                    onClick = {
+                        selected.forEach { vm.addTrackToNfcPlaylist(playlist.playlist.id, it) }
+                        addTarget = null
+                    },
+                    enabled = selected.isNotEmpty()
+                ) { Text("Übernehmen") }
+            },
+            dismissButton = { TextButton(onClick = { addTarget = null }) { Text("Abbrechen") } }
+'''
 ),
 (
 "app/src/main/java/de/basecore/klangkiste2/ui/NfcPlaylistsScreen.kt",
-"        dismissButton = { TextButton(onClick = onDismiss) { Text(\"Abbrechen\") } }\n    )\n}\n",
-"        dismissButton = { TextButton(onClick = onDismiss) { Text(\"Abbrechen\") } }\n    )\n}\n\n@Composable\nfun AddTrackToPlaylistDialog(\n    trackId: String,\n    playlists: List<NfcPlaylistWithItems>,\n    tracks: List<TrackWithAudio>,\n    onDismiss: () -> Unit,\n    onAdd: (String) -> Unit\n) {\n    val track = tracks.firstOrNull { it.track.id == trackId }\n    AlertDialog(\n        onDismissRequest = onDismiss,\n        title = { Text(\"Zur Playlist hinzufügen\") },\n        text = {\n            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {\n                Text(track?.track?.title ?: "Titel")\n                if (playlists.isEmpty()) Text(\"Noch keine Playlist vorhanden.\")\n                LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {\n                    lazyItems(playlists, key = { it.playlist.id }) { playlist ->\n                        TextButton(onClick = { onAdd(playlist.playlist.id) }) {\n                            Text(playlist.playlist.name)\n                        }\n                    }\n                }\n            }\n        },\n        confirmButton = {},\n        dismissButton = { TextButton(onClick = onDismiss) { Text(\"Abbrechen\") } }\n    )\n}\n"
+'''        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } }
+    )
+}
+''',
+'''        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } }
+    )
+}
+
+@Composable
+fun AddTrackToPlaylistDialog(
+    trackId: String,
+    playlists: List<NfcPlaylistWithItems>,
+    tracks: List<TrackWithAudio>,
+    onDismiss: () -> Unit,
+    onAdd: (String) -> Unit
+) {
+    val track = tracks.firstOrNull { it.track.id == trackId }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Zur Playlist hinzufügen") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(track?.track?.title ?: "Titel")
+                if (playlists.isEmpty()) Text("Noch keine Playlist vorhanden.")
+                LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
+                    lazyItems(playlists, key = { it.playlist.id }) { playlist ->
+                        TextButton(onClick = { onAdd(playlist.playlist.id) }) {
+                            Text(playlist.playlist.name)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } }
+    )
+}
+'''
 ),
 (
 "app/src/main/java/de/basecore/klangkiste2/ui/KlangKisteApp.kt",
@@ -77,8 +144,25 @@ edits = [
 ),
 (
 "app/src/main/java/de/basecore/klangkiste2/ui/KlangKisteApp.kt",
-"                                ParentPage.ADMIN -> Column(Modifier.fillMaxSize()) {\n                                    Card(\n                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),\n                                        colors = CardDefaults.cardColors(containerColor = Color(0xFF42494C), contentColor = Color.White)\n                                    ) {\n                                        TextButton(onClick = { playlistsOpen = !playlistsOpen }, modifier = Modifier.fillMaxWidth()) {\n                                            Text((if (playlistsOpen) "▾  " else "▸  ") + "Playlists")\n                                        }\n                                    }\n                                    if (playlistsOpen) {\n                                        Box(Modifier.weight(1f).fillMaxWidth()) { NfcPlaylistsScreen(viewModel, tracks) }\n                                    }\n                                    Box(Modifier.weight(1f).fillMaxWidth()) { AdminScreen(viewModel, tracks, onPinApp) }\n                                }\n",
-"                                ParentPage.ADMIN -> Box(Modifier.fillMaxSize()) {\n                                    AdminScreen(viewModel, tracks, onPinApp)\n                                }\n"
+'''                                ParentPage.ADMIN -> Column(Modifier.fillMaxSize()) {
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                        colors = CardDefaults.cardColors(containerColor = Color(0xFF42494C), contentColor = Color.White)
+                                    ) {
+                                        TextButton(onClick = { playlistsOpen = !playlistsOpen }, modifier = Modifier.fillMaxWidth()) {
+                                            Text((if (playlistsOpen) "▾  " else "▸  ") + "Playlists")
+                                        }
+                                    }
+                                    if (playlistsOpen) {
+                                        Box(Modifier.weight(1f).fillMaxWidth()) { NfcPlaylistsScreen(viewModel, tracks) }
+                                    }
+                                    Box(Modifier.weight(1f).fillMaxWidth()) { AdminScreen(viewModel, tracks, onPinApp) }
+                                }
+''',
+'''                                ParentPage.ADMIN -> Box(Modifier.fillMaxSize()) {
+                                    AdminScreen(viewModel, tracks, onPinApp)
+                                }
+'''
 )
 ]
 
