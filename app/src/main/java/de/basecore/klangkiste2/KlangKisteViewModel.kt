@@ -231,6 +231,20 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
    _message.value="Titel zur NFC-Playlist hinzugefügt."
   }
  }
+ fun addTracksToNfcPlaylist(playlistId:String,trackIds:Collection<String>){
+  viewModelScope.launch{
+   val playlist=db.nfcPlaylistDao().get(playlistId)?:return@launch
+   val wanted=trackIds.distinct()
+   val existing=playlist.items.map{it.trackId}.toSet()
+   var next=(playlist.items.maxOfOrNull{it.position}?:-1)+1
+   val fresh=wanted.filter{it !in existing}.map{id->NfcPlaylistItemEntity(playlistId=playlistId,trackId=id,position=next++)}
+   if(fresh.isEmpty()){_message.value="Alle gewählten Titel sind bereits in dieser Playlist.";return@launch}
+   db.nfcPlaylistDao().insertItems(fresh)
+   db.nfcPlaylistDao().upsert(playlist.playlist.copy(updatedAt=System.currentTimeMillis()))
+   val skipped=wanted.size-fresh.size
+   _message.value=if(skipped>0)"${fresh.size} Titel hinzugefügt, $skipped waren schon enthalten." else "${fresh.size} Titel zur Playlist hinzugefügt."
+  }
+ }
  fun setNfcPlaylistItemStart(item:NfcPlaylistItemEntity,startPositionMs:Long){
   viewModelScope.launch{
    val playlist=db.nfcPlaylistDao().get(item.playlistId)?:return@launch

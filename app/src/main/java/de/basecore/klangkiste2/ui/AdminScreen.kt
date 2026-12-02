@@ -85,6 +85,7 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var deleteIds by remember { mutableStateOf<Set<String>?>(null) }
     var areaDialog by remember { mutableStateOf(false) }
+    var playlistAssignDialog by remember { mutableStateOf(false) }
     var clear by remember { mutableStateOf(false) }
     val allIds = remember(tracks) { tracks.map { it.track.id }.toSet() }
     val selectedIds = selected.intersect(allIds)
@@ -143,6 +144,7 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button(onClick = { areaDialog = true }, enabled = selectedIds.isNotEmpty()) { Text("Bereich zuweisen") }
+                        Button(onClick = { playlistAssignDialog = true }, enabled = selectedIds.isNotEmpty()) { Text("Playlist zuweisen") }
                         OutlinedButton(onClick = { media.setTracksHidden(selectedIds, true, vm::showMessage); finishSelection() }, enabled = selectedIds.isNotEmpty()) { Text("Ausblenden") }
                         OutlinedButton(onClick = { media.setTracksHidden(selectedIds, false, vm::showMessage); finishSelection() }, enabled = selectedIds.isNotEmpty()) { Text("Einblenden") }
                         OutlinedButton(onClick = { deleteIds = selectedIds }, enabled = selectedIds.isNotEmpty() && selectedIds.none { it in downloading }) { Text("Löschen", color = if (selectedIds.isEmpty()) Color.Unspecified else MaterialTheme.colorScheme.error) }
@@ -213,6 +215,11 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
         DeleteConfirmation(title, "Die ausgewählten Einträge und ihre NFC-Zuordnungen werden entfernt. Die Audiodateien auf dem Gerät bleiben erhalten.", { deleteIds = null }) {
             media.deleteTracks(ids, vm::showMessage); deleteIds = null; finishSelection()
         }
+    }
+    if (playlistAssignDialog) AssignPlaylistDialog(selectedIds.size, nfcPlaylists, { playlistAssignDialog = false }) { targetId ->
+        vm.addTracksToNfcPlaylist(targetId, selectedIds)
+        playlistAssignDialog = false
+        finishSelection()
     }
     playlistTarget?.let { trackId ->
         AddTrackToPlaylistDialog(

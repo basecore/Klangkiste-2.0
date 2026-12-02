@@ -29,6 +29,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -36,6 +38,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -48,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import de.basecore.klangkiste2.KlangKisteViewModel
 import de.basecore.klangkiste2.data.KlangKisteDatabase
@@ -245,7 +249,7 @@ fun NfcPlaylistsScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, co
             confirmButton = {
                 Button(
                     onClick = {
-                        selected.forEach { vm.addTrackToNfcPlaylist(playlist.playlist.id, it) }
+                        vm.addTracksToNfcPlaylist(playlist.playlist.id, selected)
                         addTarget = null
                     },
                     enabled = selected.isNotEmpty()
@@ -322,19 +326,25 @@ private fun NfcPlaylistCard(
                 TextButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, contentDescription = "Löschen") }
             }
             playlistItems.forEachIndexed { index, item ->
-                val track = tracks.firstOrNull { it.track.id == item.trackId }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("${index + 1}.", modifier = Modifier.width(28.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(track?.track?.title ?: "Nicht verfügbar")
-                        if (item.startPositionMs > 0) {
-                            Text("Start: ${item.startPositionMs / 60000L} min", style = MaterialTheme.typography.bodySmall)
+                key(item.trackId) {
+                    val track = tracks.firstOrNull { it.track.id == item.trackId }
+                    var menu by remember { mutableStateOf(false) }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${index + 1}.", modifier = Modifier.width(28.dp))
+                        Text(
+                            (track?.track?.title ?: "Nicht verfügbar") + if (item.startPositionMs > 0) " · ab ${item.startPositionMs / 60000L} min" else "",
+                            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
+                        Box {
+                            TextButton(onClick = { menu = true }) { Text("⋮") }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                DropdownMenuItem(text = { Text("Nach oben") }, enabled = index > 0, onClick = { menu = false; onMove(item, true) })
+                                DropdownMenuItem(text = { Text("Nach unten") }, enabled = index < playlistItems.lastIndex, onClick = { menu = false; onMove(item, false) })
+                                DropdownMenuItem(text = { Text("Startposition") }, onClick = { menu = false; onStart(item) })
+                                DropdownMenuItem(text = { Text("Entfernen") }, onClick = { menu = false; onRemove(item) })
+                            }
                         }
                     }
-                    TextButton(onClick = { onMove(item, true) }, enabled = index > 0) { Text("↑") }
-                    TextButton(onClick = { onMove(item, false) }, enabled = index < playlistItems.lastIndex) { Text("↓") }
-                    TextButton(onClick = { onStart(item) }) { Text("Start") }
-                    TextButton(onClick = { onRemove(item) }) { Text("X") }
                 }
             }
         }
@@ -403,6 +413,34 @@ private fun PlaylistNameDialog(
                 enabled = name.isNotBlank()
             ) { Text("Speichern") }
         },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } }
+    )
+}
+
+@Composable
+fun AssignPlaylistDialog(
+    count: Int,
+    playlists: List<NfcPlaylistWithItems>,
+    onDismiss: () -> Unit,
+    onAssign: (String) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Playlist zuweisen") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("$count markierte Titel zu einer Playlist hinzufügen. Bereits enthaltene Titel werden übersprungen.")
+                if (playlists.isEmpty()) Text("Noch keine Playlist vorhanden.")
+                LazyColumn(modifier = Modifier.heightIn(max = 240.dp)) {
+                    lazyItems(playlists, key = { it.playlist.id }) { playlist ->
+                        TextButton(onClick = { onAssign(playlist.playlist.id) }) {
+                            Text(playlist.playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } }
     )
 }
