@@ -1,15 +1,21 @@
 package de.basecore.klangkiste2.ui
 
+import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items as lazyItems
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,10 +30,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,32 +43,95 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import de.basecore.klangkiste2.KlangKisteViewModel
+import de.basecore.klangkiste2.data.KlangKisteDatabase
 import de.basecore.klangkiste2.data.NfcPlaylistItemEntity
 import de.basecore.klangkiste2.data.NfcPlaylistWithItems
 import de.basecore.klangkiste2.data.TrackWithAudio
+import kotlinx.coroutines.delay
+
+private data class PendingImport(
+    val playlistId: String,
+    val baseIds: Set<String>,
+    val sawPreview: Boolean = false
+)
+
+private suspend fun addTracksInOrder(context: Context, playlistId: String, trackIds: List<String>) {
+    val dao = KlangKisteDatabase.get(context.applicationContext).nfcPlaylistDao()
+    val current = dao.get(playlistId) ?: return
+    val existing = current.items.map { it.trackId }.toSet()
+    var next = (current.items.maxOfOrNull { it.position } ?: -1) + 1
+    val newItems = trackIds.distinct().filter { it !in existing }.map { id ->
+        val item = NfcPlaylistItemEntity(playlistId = playlistId, trackId = id, position = next)
+        next += 1
+        item
+    }
+    if (newItems.isNotEmpty()) {
+        dao.insertItems(newItems)
+        dao.upsert(current.playlist.copy(updatedAt = System.currentTimeMillis()))
+    }
+}
 
 @Composable
 fun NfcPlaylistsScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>) {
+    val context = LocalContext.current
     val playlists by vm.nfcPlaylists.collectAsState()
+    val candidates by vm.candidates.collectAsState()
     var createOpen by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<NfcPlaylistWithItems?>(null) }
     var deleteTarget by remember { mutableStateOf<NfcPlaylistWithItems?>(null) }
     var addTarget by remember { mutableStateOf<NfcPlaylistWithItems?>(null) }
     var startTarget by remember { mutableStateOf<NfcPlaylistItemEntity?>(null) }
+    var pending by remember { mutableStateOf<PendingImport?>(null) }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val target = addTarget
+        if (uris.isNotEmpty() && target != null) {
+            pending = PendingImport(target.playlist.id, vm.tracks.value.map { it.track.id }.toSet())
+            addTarget = null
+            vm.scanSelectedFiles(uris)
+        }
+    }
+
+    LaunchedEffect(pending?.playlistId, candidates.isNotEmpty()) {
+        val current = pending ?: return@LaunchedEffect
+        if (candidates.isNotEmpty()) {
+            if (!current.sawPreview) pending = current.copy(sawPreview = true)
+            return@LaunchedEffect
+        }
+        if (!current.sawPreview) return@LaunchedEffect
+        var last = -1
+        var stable = 0
+        var waited = 0
+        while (waited < 90) {
+            delay(1500)
+            waited += 2
+            val newIds = vm.tracks.value.map { it.track.id }.filter { it !in current.baseIds }
+            if (newIds.isNotEmpty() && newIds.size == last) stable += 1 else stable = 0
+            last = newIds.size
+            if (newIds.isNotEmpty() && stable >= 1) {
+                addTracksInOrder(context, current.playlistId, newIds)
+                vm.showMessage("${newIds.size} Titel importiert und zur Playlist hinzugefügt.")
+                pending = null
+                return@LaunchedEffect
+            }
+        }
+        pending = null
+    }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                "NFC-Playlists",
-                style = MaterialTheme.typography.headlineSmall,
-                color = Color(0xFF74B9FF),
+                "Eine Playlist spielt mehrere Hörbücher in fester Reihenfolge. Ein NFC-Tag kann sie starten.",
+                style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.weight(1f)
             )
             Button(onClick = { createOpen = true }) {
@@ -68,12 +139,11 @@ fun NfcPlaylistsScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>) {
                 Text("Neu")
             }
         }
-        Text(
-            "Eine Playlist fasst mehrere Hörbücher zusammen. Ein NFC-Tag startet die gespeicherte Reihenfolge.",
-            style = MaterialTheme.typography.bodySmall
-        )
+        if (pending != null) {
+            Text("Import läuft: neue Titel werden nach der Auswahl zur Playlist hinzugefügt.", style = MaterialTheme.typography.bodySmall)
+        }
         if (playlists.isEmpty()) {
-            Text("Noch keine NFC-Playlist vorhanden.")
+            Text("Noch keine Playlist vorhanden.")
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxSize()) {
             lazyItems(playlists, key = { it.playlist.id }) { playlist ->
@@ -94,13 +164,23 @@ fun NfcPlaylistsScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>) {
     }
 
     if (createOpen) {
-        PlaylistNameDialog("NFC-Playlist erstellen", "", "") { name, description ->
+        PlaylistNameDialog(
+            title = "Playlist erstellen",
+            initialName = "",
+            initialDescription = "",
+            onDismiss = { createOpen = false }
+        ) { name, description ->
             vm.createNfcPlaylist(name, description)
             createOpen = false
         }
     }
     renameTarget?.let { playlist ->
-        PlaylistNameDialog("NFC-Playlist umbenennen", playlist.playlist.name, playlist.playlist.description) { name, description ->
+        PlaylistNameDialog(
+            title = "Playlist bearbeiten",
+            initialName = playlist.playlist.name,
+            initialDescription = playlist.playlist.description,
+            onDismiss = { renameTarget = null }
+        ) { name, description ->
             vm.renameNfcPlaylist(playlist.playlist.id, name, description)
             renameTarget = null
         }
@@ -127,16 +207,25 @@ fun NfcPlaylistsScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>) {
             .filter { it.track.title.contains(query, ignoreCase = true) }
         AlertDialog(
             onDismissRequest = { addTarget = null },
-            title = { Text("Titel hinzufügen") },
+            title = { Text("Zur Playlist hinzufügen") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            importLauncher.launch(arrayOf("audio/*", "image/*", "application/json", "text/plain"))
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Neue Dateien importieren") }
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
                         singleLine = true,
-                        label = { Text("Suchen") }
+                        label = { Text("Gespeicherte Inhalte suchen") }
                     )
-                    LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                    if (available.isEmpty()) {
+                        Text("Keine weiteren gespeicherten Titel verfügbar.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
                         lazyItems(available, key = { it.track.id }) { track ->
                             TextButton(onClick = {
                                 vm.addTrackToNfcPlaylist(playlist.playlist.id, track.track.id)
@@ -149,7 +238,7 @@ fun NfcPlaylistsScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>) {
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { addTarget = null }) { Text("Schließen") } }
+            dismissButton = { TextButton(onClick = { addTarget = null }) { Text("Abbrechen") } }
         )
     }
     startTarget?.let { item ->
@@ -212,17 +301,17 @@ private fun NfcPlaylistCard(
                     Icon(Icons.Outlined.Nfc, contentDescription = "NFC zugeordnet", tint = Color(0xFF74B9FF))
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 TextButton(onClick = onPlay) { Text("Abspielen") }
-                TextButton(onClick = onAdd) { Text("Titel") }
+                TextButton(onClick = onAdd) { Text("Hinzufügen") }
                 TextButton(onClick = onAssignNfc) { Text("NFC") }
-                TextButton(onClick = onRename) { Icon(Icons.Outlined.Edit, contentDescription = "Umbenennen") }
+                TextButton(onClick = onRename) { Icon(Icons.Outlined.Edit, contentDescription = "Bearbeiten") }
                 TextButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, contentDescription = "Löschen") }
             }
             playlistItems.forEachIndexed { index, item ->
                 val track = tracks.firstOrNull { it.track.id == item.trackId }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("${index + 1}.", modifier = Modifier.size(width = 24.dp, height = 0.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("${index + 1}.", modifier = Modifier.width(28.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(track?.track?.title ?: "Nicht verfügbar")
                         if (item.startPositionMs > 0) {
@@ -240,12 +329,31 @@ private fun NfcPlaylistCard(
 }
 
 @Composable
-private fun PlaylistCover(covers: List<String?>) {
+private fun PlaylistCover(covers: List<String>) {
     Box(
         modifier = Modifier
             .size(56.dp)
-            .background(Color(0xFF74B9FF), RoundedCornerShape(10.dp))
-    )
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF74B9FF))
+    ) {
+        when {
+            covers.isEmpty() -> Unit
+            covers.size == 1 -> CoverArt(covers[0], Modifier.fillMaxSize())
+            else -> Column(Modifier.fillMaxSize()) {
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    CoverArt(covers[0], Modifier.weight(1f).fillMaxHeight())
+                    covers.getOrNull(1)?.let { CoverArt(it, Modifier.weight(1f).fillMaxHeight()) }
+                        ?: Spacer(Modifier.weight(1f))
+                }
+                Row(Modifier.weight(1f).fillMaxWidth()) {
+                    covers.getOrNull(2)?.let { CoverArt(it, Modifier.weight(1f).fillMaxHeight()) }
+                        ?: Spacer(Modifier.weight(1f))
+                    covers.getOrNull(3)?.let { CoverArt(it, Modifier.weight(1f).fillMaxHeight()) }
+                        ?: Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -253,12 +361,13 @@ private fun PlaylistNameDialog(
     title: String,
     initialName: String,
     initialDescription: String,
+    onDismiss: () -> Unit,
     onSave: (String, String) -> Unit
 ) {
     var name by remember { mutableStateOf(initialName) }
     var description by remember { mutableStateOf(initialDescription) }
     AlertDialog(
-        onDismissRequest = { },
+        onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -281,6 +390,6 @@ private fun PlaylistNameDialog(
                 enabled = name.isNotBlank()
             ) { Text("Speichern") }
         },
-        dismissButton = { TextButton(onClick = { }) { Text("Abbrechen") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } }
     )
 }

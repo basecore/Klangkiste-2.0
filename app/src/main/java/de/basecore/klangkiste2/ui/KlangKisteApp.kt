@@ -27,7 +27,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import de.basecore.klangkiste2.KlangKisteViewModel
 
-private enum class ParentPage { ADMIN, PLAYLISTS, SETTINGS, STATS }
+private enum class ParentPage { ADMIN, SETTINGS, STATS }
 internal enum class DisplayMode(val label: String) {
     SYSTEM("Android-Timeout"), PLAYBACK("Bei Wiedergabe"), ALWAYS("Immer an")
 }
@@ -58,6 +58,7 @@ fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
     val active = tracks.firstOrNull { it.track.id == currentId }
     val snack = remember { SnackbarHostState() }
     var pageName by rememberSaveable { mutableStateOf(ParentPage.ADMIN.name) }
+    var playlistsOpen by rememberSaveable { mutableStateOf(false) }
     var showHint by rememberSaveable { mutableStateOf(false) }
     var showPin by remember { mutableStateOf(false) }
     val page = ParentPage.entries.firstOrNull { it.name == pageName } ?: ParentPage.ADMIN
@@ -135,7 +136,6 @@ fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
                                 Text("Zum Kindermodus", fontWeight = FontWeight.Bold)
                             }
                             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp)) {
-                                TextButton(onClick = { pageName = ParentPage.PLAYLISTS.name }) { Text("Playlists") }
                                 TextButton(onClick = { pageName = ParentPage.SETTINGS.name }) { Text("Einstellungen") }
                                 TextButton(onClick = { pageName = ParentPage.STATS.name }) { Text("Statistik") }
                                 TextButton(onClick = { viewModel.openErrorReport() }) { Text("Fehler melden") }
@@ -145,8 +145,20 @@ fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
                         }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             when (page) {
-                                ParentPage.ADMIN -> AdminScreen(viewModel, tracks, onPinApp)
-                                ParentPage.PLAYLISTS -> NfcPlaylistsScreen(viewModel, tracks)
+                                ParentPage.ADMIN -> Column(Modifier.fillMaxSize()) {
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                                        colors = CardDefaults.cardColors(containerColor = Color(0xFF42494C), contentColor = Color.White)
+                                    ) {
+                                        TextButton(onClick = { playlistsOpen = !playlistsOpen }, modifier = Modifier.fillMaxWidth()) {
+                                            Text((if (playlistsOpen) "▾  " else "▸  ") + "Playlists")
+                                        }
+                                    }
+                                    if (playlistsOpen) {
+                                        Box(Modifier.weight(1f).fillMaxWidth()) { NfcPlaylistsScreen(viewModel, tracks) }
+                                    }
+                                    Box(Modifier.weight(1f).fillMaxWidth()) { AdminScreen(viewModel, tracks, onPinApp) }
+                                }
                                 ParentPage.SETTINGS -> SettingsScreen(viewModel, settings, onPinApp, mode, access) {
                                     storedMode = it
                                     prefs.edit().putString("mode", it.name).apply()
