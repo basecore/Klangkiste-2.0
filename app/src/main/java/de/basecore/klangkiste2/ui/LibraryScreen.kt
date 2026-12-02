@@ -41,6 +41,8 @@ fun LibraryScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, setting
     var query by remember { mutableStateOf("") }
     var genre by remember { mutableStateOf<String?>(null) }
     var area by rememberSaveable { mutableStateOf<String?>(null) }
+    var playlistId by rememberSaveable { mutableStateOf<String?>(null) }
+    val playlists by vm.nfcPlaylists.collectAsState()
     var flatKidsLibrary by rememberSaveable { mutableStateOf(false) }
     val childPreferences = rememberKidsLibraryPreferences()
     var childMaxAge by remember { mutableStateOf(99) }
@@ -54,7 +56,22 @@ fun LibraryScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, setting
     val areasById = remember(available) { available.associate { it.track.id to it.track.libraryAreas() } }
     val areas = remember(areasById) { areasById.values.flatten().distinctBy { it.lowercase() }.sortedBy { it.lowercase() } }
     val selectedArea = areas.firstOrNull { it.equals(area, true) }
-    BackHandler(enabled = childMode && selectedArea != null && info == null) { area = null }
+    val selectedPlaylist = if (childMode) playlists.firstOrNull { it.playlist.id == playlistId } else null
+    val selectedPlaylistTracks = selectedPlaylist?.let { pl ->
+        pl.items.sortedBy { it.position }.mapNotNull { entry -> available.firstOrNull { it.track.id == entry.trackId } }
+            .filter { it.audioParts.isNotEmpty() }
+    }
+    val playlistFolders = remember(playlists, available, childMode, selectedArea, selectedPlaylist, flatKidsLibrary) {
+        if (!childMode || selectedArea != null || selectedPlaylist != null || flatKidsLibrary) emptyList<KidsArea>() else playlists.mapNotNull { pl ->
+            val rows = pl.items.sortedBy { it.position }.mapNotNull { entry -> available.firstOrNull { it.track.id == entry.trackId } }
+                .filter { it.audioParts.isNotEmpty() }
+            if (rows.isEmpty()) null
+            else KidsArea("playlist:" + pl.playlist.id, pl.playlist.name, rows.size, rows.mapNotNull { it.track.coverUri?.takeIf(String::isNotBlank) }.distinct().take(4))
+        }.sortedBy { it.label.lowercase() }
+    }
+    BackHandler(enabled = childMode && (selectedArea != null || selectedPlaylist != null) && info == null) {
+        if (selectedPlaylist != null) playlistId = null else area = null
+    }
     val genres = remember(available) { available.map { it.track.genre }.filter { it.isNotBlank() }.distinct().sorted() }
     val selectedGenre = genre?.takeIf { it in genres }
     val visible = remember(available, query, selectedGenre, ageLimit, selectedArea, areasById) {
@@ -65,13 +82,14 @@ fun LibraryScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, setting
                 ImportFilter.matches("${t.title} ${t.description} ${t.genre} ${t.tagsCsv}", t.ageRecommendation, query)
         }.sortedBy { it.track.title.lowercase() }
     }
-    val recent = remember(visible, childMode, selectedArea) {
-        if (childMode && selectedArea == null) visible.filter { it.track.lastPlayedAt > 0 }.sortedByDescending { it.track.lastPlayedAt }.take(3) else emptyList()
+    val recent = remember(visible, childMode, selectedArea, playlistId) {
+        if (childMode && selectedArea == null && playlistId == null) visible.filter { it.track.lastPlayedAt > 0 }.sortedByDescending { it.track.lastPlayedAt }.take(3) else emptyList()
     }
-    val showFolders = childMode && selectedArea == null && !flatKidsLibrary
+    val showFolders = childMode && selectedArea == null && !flatKidsLibrary && selectedPlaylist == null
     val folders = remember(visible, showFolders) { if (showFolders) kidsAreas(visible) else emptyList() }
-    val individualTracks = remember(visible, folders, areasById) {
-        if (folders.isEmpty()) visible else visible.filter { areasById[it.track.id].isNullOrEmpty() }
+    val individualTracks = remember(visible, folders, areasById, selectedPlaylistTracks) {
+        if (selectedPlaylistTracks != null) selectedPlaylistTracks.filter { row -> visible.any { it.track.id == row.track.id } }
+        else if (folders.isEmpty()) visible else visible.filter { areasById[it.track.id].isNullOrEmpty() }
     }
     fun play(item: TrackWithAudio) { vm.playTrack(item); if (childMode) onBack?.invoke() }
     Box(Modifier.fillMaxSize().background(LibraryNavy)) {
@@ -83,7 +101,15 @@ fun LibraryScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, setting
                 }
             }
             if (!childMode) TextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Titel, Beschreibung, Genre oder Tag") })
-            if (childMode && areas.isNotEmpty()) {
+            if (childMode && selectedPlaylist != null) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = { playlistId = null }) { Text("‹ Zurück zur Übersicht", color = Color.White) }
+                    Button(onClick = { vm.playNfcPlaylist(selectedPlaylist); onBack?.invoke() },
+                        colors = ButtonDefaults.buttonColors(containerColor = LibraryGreen, contentColor = LibraryNavy)) {
+                        Text("Playlist abspielen", fontWeight = FontWeight.Bold)
+                    }
+                }
+            } else if (childMode && (areas.isNotEmpty() || playlistFolders.isNotEmpty())) {
                 if (selectedArea != null) TextButton(onClick = { area = null }) { Text("‹ Zurück zur Übersicht", color = Color.White) }
                 else LibraryChip(if (flatKidsLibrary) "Bereiche anzeigen" else "Alle Titel einzeln", flatKidsLibrary) { flatKidsLibrary = !flatKidsLibrary }
             }
@@ -125,13 +151,19 @@ fun LibraryScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, setting
                         }
                     }
                 }
-            } else key(selectedArea, flatKidsLibrary) {
+            } else key(selectedArea, flatKidsLibrary, playlistId) {
                 LazyVerticalGrid(GridCells.Fixed(2), Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(bottom = if (childMode && onBack != null) 80.dp else 16.dp)) {
                     if (folders.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel("Hörbuchbereiche") }
                         items(folders, key = { "area:${it.key}" }) { folder ->
                             KidsAreaTile(folder, childPreferences.cover(folder.key)) { area = folder.label }
+                        }
+                    }
+                    if (playlistFolders.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) { SectionLabel("Playlists") }
+                        items(playlistFolders, key = { "playlist-tile:${it.key}" }) { folder ->
+                            KidsAreaTile(folder, childPreferences.cover(folder.key)) { playlistId = folder.key.removePrefix("playlist:") }
                         }
                     }
                     if (recent.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -143,7 +175,7 @@ fun LibraryScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, setting
                         }
                     }
                     if ((childMode || selectedArea != null) && individualTracks.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                        SectionLabel(selectedArea ?: if (folders.isEmpty()) "Alle Hörspiele" else "Hörspiele ohne Bereich")
+                        SectionLabel(selectedArea ?: selectedPlaylist?.playlist?.name ?: if (folders.isEmpty()) "Alle Hörspiele" else "Hörspiele ohne Bereich")
                     }
                     items(individualTracks, key = { "track:${it.track.id}" }) { item -> LibraryTile(item.track, Modifier.fillMaxWidth(), { play(item) }, { info = item.track }) }
                 }

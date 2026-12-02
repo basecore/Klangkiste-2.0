@@ -69,6 +69,8 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
     val downloading by media.active.collectAsState()
     val storage by vm.storageOverview.collectAsState()
     val nfcCounts by vm.nfcCounts.collectAsState()
+    val nfcPlaylists by vm.nfcPlaylists.collectAsState()
+    var playlistTarget by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { vm.refreshStorageOverview() }
     val smart = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let { uri -> vm.scanFolder(uri, true) } }
     val flat = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let { uri -> vm.scanFolder(uri, false) } }
@@ -83,6 +85,7 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var deleteIds by remember { mutableStateOf<Set<String>?>(null) }
     var areaDialog by remember { mutableStateOf(false) }
+    var playlistAssignDialog by remember { mutableStateOf(false) }
     var clear by remember { mutableStateOf(false) }
     val allIds = remember(tracks) { tracks.map { it.track.id }.toSet() }
     val selectedIds = selected.intersect(allIds)
@@ -107,6 +110,9 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
                     AdminAction("Dateien auswählen") { loose.launch(arrayOf("audio/*", "image/*", "application/json", "text/plain")) }
                     AdminAction("OHRKA installieren", vm::installOhrkaCatalog)
                     AdminAction("Online-Beispiele laden", vm::loadOnlineExamples)
+                }
+                AdminSection("Playlists", section == "playlists", { section = if (section == "playlists") "" else "playlists" }) {
+                    NfcPlaylistsScreen(vm, tracks, compact = true)
                 }
                 AdminSection("Datenbank und Backup", section == "backup", { section = if (section == "backup") "" else "backup" }) {
                     AdminAction("Datenbank laden") { openJson.launch(arrayOf("application/json", "text/plain", "*/*")) }
@@ -138,6 +144,7 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Button(onClick = { areaDialog = true }, enabled = selectedIds.isNotEmpty()) { Text("Bereich zuweisen") }
+                        Button(onClick = { playlistAssignDialog = true }, enabled = selectedIds.isNotEmpty()) { Text("Playlist zuweisen") }
                         OutlinedButton(onClick = { media.setTracksHidden(selectedIds, true, vm::showMessage); finishSelection() }, enabled = selectedIds.isNotEmpty()) { Text("Ausblenden") }
                         OutlinedButton(onClick = { media.setTracksHidden(selectedIds, false, vm::showMessage); finishSelection() }, enabled = selectedIds.isNotEmpty()) { Text("Einblenden") }
                         OutlinedButton(onClick = { deleteIds = selectedIds }, enabled = selectedIds.isNotEmpty() && selectedIds.none { it in downloading }) { Text("Löschen", color = if (selectedIds.isEmpty()) Color.Unspecified else MaterialTheme.colorScheme.error) }
@@ -172,6 +179,8 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
                         if (track.hiddenInLibrary) Text("Ausgeblendet", style = MaterialTheme.typography.bodySmall)
                         val areas = track.libraryAreas()
                         if (areas.isNotEmpty()) Text(areas.joinToString(" · "), style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val playlistNames = nfcPlaylists.filter { playlist -> playlist.items.any { it.trackId == track.id } }.map { it.playlist.name }
+                        if (playlistNames.isNotEmpty()) Text("Playlists: ${playlistNames.joinToString(" · ")}", style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     if (selecting) Checkbox(track.id in selectedIds, { setMarked(it) }, modifier = Modifier.semantics { contentDescription = track.title })
                     else Box {
@@ -180,6 +189,7 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
                             DropdownMenuItem(text = { Text("Abspielen") }, enabled = item.audioParts.isNotEmpty(), onClick = { menu = false; vm.playTrack(item) })
                             DropdownMenuItem(text = { Text("Bearbeiten") }, onClick = { menu = false; editId = track.id })
                             DropdownMenuItem(text = { Text("NFC-Tag zuordnen") }, onClick = { menu = false; vm.beginNfcPairing(track.id) })
+                            DropdownMenuItem(text = { Text("Zur Playlist hinzufügen") }, onClick = { menu = false; playlistTarget = track.id })
                             DropdownMenuItem(text = { Text(if (track.hiddenInLibrary) "Einblenden" else "Ausblenden") }, onClick = { menu = false; vm.toggleHidden(track) })
                             if (item.audioParts.isEmpty() && !track.remoteAudioUrl.isNullOrBlank()) DropdownMenuItem(
                                 text = { Text(if (busy) "Audio wird heruntergeladen …" else "Audio herunterladen") }, enabled = !busy,
@@ -204,6 +214,22 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
         val title = if (ids.size == 1) "Hörspiel löschen?" else "${ids.size} Hörspiele löschen?"
         DeleteConfirmation(title, "Die ausgewählten Einträge und ihre NFC-Zuordnungen werden entfernt. Die Audiodateien auf dem Gerät bleiben erhalten.", { deleteIds = null }) {
             media.deleteTracks(ids, vm::showMessage); deleteIds = null; finishSelection()
+        }
+    }
+    if (playlistAssignDialog) AssignPlaylistDialog(selectedIds.size, nfcPlaylists, { playlistAssignDialog = false }) { targetId ->
+        vm.addTracksToNfcPlaylist(targetId, selectedIds)
+        playlistAssignDialog = false
+        finishSelection()
+    }
+    playlistTarget?.let { trackId ->
+        AddTrackToPlaylistDialog(
+            trackId = trackId,
+            playlists = nfcPlaylists,
+            tracks = tracks,
+            onDismiss = { playlistTarget = null }
+        ) { playlistId ->
+            vm.addTrackToNfcPlaylist(playlistId, trackId)
+            playlistTarget = null
         }
     }
     if (clear) DeleteConfirmation("Datenbank leeren?", "Tracks, NFC-Zuordnungen und Verlauf werden gelöscht.", { clear = false }) { vm.clearAll(); clear = false }

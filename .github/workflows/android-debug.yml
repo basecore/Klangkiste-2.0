@@ -1,7 +1,7 @@
 name: Android Debug APK
 on:
   push:
-    branches: ["main", "master", "feat/pwa-ui-refresh", "feat/elternzugang-pin", "feat/kinderplayer-design-editor", "feat/maskable-app-icon"]
+    branches: ["main", "master", "feat/pwa-ui-refresh", "feat/elternzugang-pin", "feat/kinderplayer-design-editor", "feat/maskable-app-icon", "feat/nfc-playlists"]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -70,7 +70,7 @@ jobs:
           yes | sdkmanager --licenses
           sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Run debug unit tests
-        if: github.ref == 'refs/heads/feat/kinderplayer-design-editor' || github.ref == 'refs/heads/feat/maskable-app-icon' || github.head_ref == 'feat/maskable-app-icon'
+        if: github.ref == 'refs/heads/feat/kinderplayer-design-editor' || github.ref == 'refs/heads/feat/maskable-app-icon' || github.head_ref == 'feat/maskable-app-icon' || github.ref == 'refs/heads/feat/nfc-playlists' || github.head_ref == 'feat/nfc-playlists'
         run: bash ./gradlew --no-daemon :app:testDebugUnitTest
       - name: Build debug APK
         run: bash ./gradlew --no-daemon :app:assembleDebug

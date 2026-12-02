@@ -144,7 +144,9 @@ fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
                         }
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             when (page) {
-                                ParentPage.ADMIN -> AdminScreen(viewModel, tracks, onPinApp)
+                                ParentPage.ADMIN -> Box(Modifier.fillMaxSize()) {
+                                    AdminScreen(viewModel, tracks, onPinApp)
+                                }
                                 ParentPage.SETTINGS -> SettingsScreen(viewModel, settings, onPinApp, mode, access) {
                                     storedMode = it
                                     prefs.edit().putString("mode", it.name).apply()

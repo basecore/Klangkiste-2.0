@@ -63,6 +63,45 @@ data class NfcTagEntity(@PrimaryKey val uid: String, val trackId: String, val cr
 
 data class NfcTagCount(val trackId: String, val count: Int)
 
+@Entity(
+    tableName = "nfc_playlists",
+    indices = [Index(value = ["nfcUid"], unique = true)]
+)
+data class NfcPlaylistEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val description: String = "",
+    val sortIndex: Int = 0,
+    val nfcUid: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "nfc_playlist_items",
+    indices = [
+        Index(value = ["playlistId", "position"], unique = true),
+        Index(value = ["playlistId"]),
+        Index(value = ["trackId"])
+    ],
+    foreignKeys = [
+        ForeignKey(entity = NfcPlaylistEntity::class, parentColumns = ["id"], childColumns = ["playlistId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = TrackEntity::class, parentColumns = ["id"], childColumns = ["trackId"], onDelete = ForeignKey.CASCADE)
+    ]
+)
+data class NfcPlaylistItemEntity(
+    @PrimaryKey val id: String = UUID.randomUUID().toString(),
+    val playlistId: String,
+    val trackId: String,
+    val position: Int,
+    val startPositionMs: Long = 0L
+)
+
+data class NfcPlaylistWithItems(
+    @Embedded val playlist: NfcPlaylistEntity,
+    @Relation(parentColumn = "id", entityColumn = "playlistId") val items: List<NfcPlaylistItemEntity>
+)
+
 @Entity(tableName = "playback_events", indices = [Index("timestamp"), Index("trackId"), Index(value = ["legacyId"], unique = true)])
 data class PlaybackEventEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -125,6 +164,37 @@ data class TrackWithAudio(
     @Query("DELETE FROM nfc_tags") suspend fun clear()
 }
 
+@Dao interface NfcPlaylistDao {
+    @Transaction
+    @Query("SELECT * FROM nfc_playlists ORDER BY sortIndex ASC, name COLLATE NOCASE ASC")
+    fun observeAll(): Flow<List<NfcPlaylistWithItems>>
+
+    @Transaction
+    @Query("SELECT * FROM nfc_playlists WHERE id=:id LIMIT 1")
+    suspend fun get(id: String): NfcPlaylistWithItems?
+
+    @Transaction
+    @Query("SELECT * FROM nfc_playlists WHERE nfcUid=:uid LIMIT 1")
+    suspend fun getByNfcUid(uid: String): NfcPlaylistWithItems?
+
+    @Upsert suspend fun upsert(playlist: NfcPlaylistEntity)
+
+    @Query("DELETE FROM nfc_playlists WHERE id=:id") suspend fun delete(id: String)
+
+    @Query("DELETE FROM nfc_playlist_items WHERE playlistId=:playlistId") suspend fun deleteItems(playlistId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertItems(items: List<NfcPlaylistItemEntity>)
+
+    @Transaction
+    suspend fun replaceItems(playlistId: String, items: List<NfcPlaylistItemEntity>) {
+        deleteItems(playlistId)
+        insertItems(items)
+    }
+
+    @Query("DELETE FROM nfc_playlists") suspend fun clear()
+}
+
 @Dao interface SettingsDao {
     @Query("SELECT * FROM app_settings WHERE id=1 LIMIT 1") fun observe(): Flow<AppSettingsEntity?>
     @Query("SELECT * FROM app_settings WHERE id=1 LIMIT 1") suspend fun get(): AppSettingsEntity?
@@ -138,11 +208,12 @@ data class TrackWithAudio(
     @Query("DELETE FROM playback_events") suspend fun clear()
 }
 
-@Database(entities = [TrackEntity::class, AudioPartEntity::class, NfcTagEntity::class, PlaybackEventEntity::class, AppSettingsEntity::class], version = 3, exportSchema = false)
+@Database(entities = [TrackEntity::class, AudioPartEntity::class, NfcTagEntity::class, NfcPlaylistEntity::class, NfcPlaylistItemEntity::class, PlaybackEventEntity::class, AppSettingsEntity::class], version = 5, exportSchema = false)
 abstract class KlangKisteDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
     abstract fun audioPartDao(): AudioPartDao
     abstract fun nfcTagDao(): NfcTagDao
+    abstract fun nfcPlaylistDao(): NfcPlaylistDao
     abstract fun settingsDao(): SettingsDao
     abstract fun statsDao(): StatsDao
     companion object {
@@ -157,10 +228,27 @@ abstract class KlangKisteDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE app_settings ADD COLUMN themeJson TEXT NOT NULL DEFAULT ''")
             }
         }
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS nfc_playlists (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, nfcUid TEXT, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_nfc_playlists_nfcUid ON nfc_playlists (nfcUid)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS nfc_playlist_items (id TEXT NOT NULL PRIMARY KEY, playlistId TEXT NOT NULL, trackId TEXT NOT NULL, position INTEGER NOT NULL, FOREIGN KEY(playlistId) REFERENCES nfc_playlists(id) ON DELETE CASCADE, FOREIGN KEY(trackId) REFERENCES tracks(id) ON DELETE CASCADE)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_nfc_playlist_items_playlistId_position ON nfc_playlist_items (playlistId, position)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_nfc_playlist_items_playlistId ON nfc_playlist_items (playlistId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_nfc_playlist_items_trackId ON nfc_playlist_items (trackId)")
+            }
+        }
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE nfc_playlists ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE nfc_playlists ADD COLUMN sortIndex INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE nfc_playlist_items ADD COLUMN startPositionMs INTEGER NOT NULL DEFAULT 0")
+            }
+        }
         @Volatile private var instance: KlangKisteDatabase? = null
         fun get(context: Context): KlangKisteDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, KlangKisteDatabase::class.java, "klangkiste-2.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build().also { instance = it }
         }
     }
