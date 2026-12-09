@@ -1,5 +1,6 @@
 package de.basecore.klangkiste2.ui
 
+import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -27,6 +28,8 @@ import de.basecore.klangkiste2.core.KidTheme
 import de.basecore.klangkiste2.core.ThemeCodec
 import de.basecore.klangkiste2.data.AppSettingsEntity
 import de.basecore.klangkiste2.data.TrackWithAudio
+import de.basecore.klangkiste2.playback.BOOK_AUDIO_PREFS
+import de.basecore.klangkiste2.playback.BOOK_GAIN_ENABLED
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
@@ -40,6 +43,12 @@ private val PanelShape = RoundedCornerShape(14.dp)
 @Composable
 internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity, onPinApp: () -> Unit, mode: DisplayMode, access: ParentAccess, onMode: (DisplayMode) -> Unit) {
     val context = LocalContext.current
+    val audioPrefs = remember(context) {
+        context.getSharedPreferences(BOOK_AUDIO_PREFS, Context.MODE_PRIVATE)
+    }
+    var normalizeBooks by remember(audioPrefs) {
+        mutableStateOf(audioPrefs.getBoolean(BOOK_GAIN_ENABLED, false))
+    }
     val kidsPreferences = rememberKidsLibraryPreferences()
     val tts by vm.ttsAvailable.collectAsState()
     val remaining by vm.sleepSeconds.collectAsState()
@@ -101,6 +110,14 @@ internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity
                 Text("Maximale Lautstärke: ${(settings.maxVolume * 100).toInt()} %", style = MaterialTheme.typography.titleSmall)
                 Slider(settings.maxVolume, { value -> vm.updateSettings { it.copy(maxVolume = value.coerceIn(0f, 1f)) } })
                 OutlinedButton(onClick = vm::playTestTone) { Text("Testton abspielen") }
+                SettingSwitch(
+                    "Hörbuchlautstärke angleichen",
+                    "Leise Titel anheben, laute absenken. Ein fester Pegel pro Hörbuch; lokale Titel werden im Hintergrund vermessen.",
+                    normalizeBooks
+                ) { enabled ->
+                    normalizeBooks = enabled
+                    audioPrefs.edit().putBoolean(BOOK_GAIN_ENABLED, enabled).apply()
+                }
                 Note("Prüfe die Begrenzung bei der Medienlautstärke, die das Gerät im Kindermodus tatsächlich nutzt.")
             }
         }

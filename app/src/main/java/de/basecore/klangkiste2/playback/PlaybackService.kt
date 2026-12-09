@@ -1,5 +1,6 @@
 package de.basecore.klangkiste2.playback
 
+import android.content.Context
 import android.content.Intent
 import android.media.MediaPlayer
 import android.net.Uri
@@ -9,10 +10,14 @@ import android.os.SystemClock
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import de.basecore.klangkiste2.core.*
 import de.basecore.klangkiste2.data.KlangKisteDatabase
+import de.basecore.klangkiste2.data.TrackWithAudio
 import kotlinx.coroutines.*
 import java.time.*
 
@@ -33,6 +38,42 @@ class PlaybackService : MediaSessionService() {
     private var maxAge: Int? = null
     private var baseVolume: Float? = null
     private var writingVolume = false
+    private val bookGain = BookGainProcessor()
+    private val audioPrefs by lazy { getSharedPreferences(BOOK_AUDIO_PREFS, MODE_PRIVATE) }
+    private var bookCatalog = emptyList<TrackWithAudio>()
+    private var bookAnalysis: Job? = null
+    private var selectedBook: String? = null
+    private var selectedGain = 1f
+    private var analysisSignature = emptyMap<String, List<Pair<String, String>>>()
+    private var gains = emptyMap<String, Float>()
+
+    private fun selectBook(id: String?, refresh: Boolean = false) {
+        if (refresh || id != selectedBook) {
+            selectedBook = id
+            selectedGain = id?.let { gains[it] } ?: 1f
+        }
+        bookGain.factor = if (audioPrefs.getBoolean(BOOK_GAIN_ENABLED, false)) selectedGain else 1f
+    }
+
+    private fun scanBooks() {
+        bookAnalysis?.cancel()
+        if (!audioPrefs.getBoolean(BOOK_GAIN_ENABLED, false)) return
+        val snapshot = bookCatalog
+        bookAnalysis = scope.launch {
+            val cache = BookGainCache(this@PlaybackService)
+            for (book in snapshot) {
+                val factor = withContext(Dispatchers.IO) { cache.getOrMeasure(book.audioParts) }
+                if (factor != null) gains = gains + (book.track.id to factor)
+            }
+        }
+    }
+
+    private val audioPrefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == BOOK_GAIN_ENABLED) {
+            selectBook(player.currentMediaItem?.mediaId, refresh = true)
+            scanBooks()
+        }
+    }
 
     private fun readSchedule() {
         fun window(value: String): ListeningWindow? = runCatching {
@@ -152,7 +193,15 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         readSchedule()
-        player = ExoPlayer.Builder(this).build().apply {
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context, enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setAudioProcessors(arrayOf(bookGain))
+                .build()
+        }
+        player = ExoPlayer.Builder(this, renderers).build().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
             setHandleAudioBecomingNoisy(true)
             repeatMode = Player.REPEAT_MODE_OFF
@@ -163,13 +212,31 @@ class PlaybackService : MediaSessionService() {
                     enforce()
                 }
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { enforce() }
-                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { enforce() }
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    selectBook(mediaItem?.mediaId, refresh = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED)
+                    enforce()
+                }
                 override fun onVolumeChanged(volume: Float) { if (!writingVolume && baseVolume != null) baseVolume = volume }
             })
         }
         val db = KlangKisteDatabase.get(this)
         scope.launch { db.settingsDao().observe().collect { maxAge = it?.maxAge ?: 99; enforce() } }
-        scope.launch { db.trackDao().observeAll().collect { list -> ages = list.associate { it.track.id to it.track.ageRecommendation }; enforce() } }
+        audioPrefs.registerOnSharedPreferenceChangeListener(audioPrefsListener)
+        scope.launch {
+            db.trackDao().observeAll().collect { list ->
+                ages = list.associate { it.track.id to it.track.ageRecommendation }
+                val nextSignature = list.associate { book ->
+                    book.track.id to book.audioParts.sortedBy { it.position }.map { it.id to it.uriString }
+                }
+                bookCatalog = list
+                if (nextSignature != analysisSignature) {
+                    gains = gains.filterKeys { nextSignature[it] == analysisSignature[it] }
+                    analysisSignature = nextSignature
+                    scanBooks()
+                }
+                enforce()
+            }
+        }
         rules.registerOnSharedPreferenceChangeListener(ruleListener)
         session = MediaSession.Builder(this, player).setCallback(object : MediaSession.Callback {
             override fun onPlayerCommandRequest(session: MediaSession, controller: MediaSession.ControllerInfo, playerCommand: Int): Int {
@@ -196,6 +263,7 @@ class PlaybackService : MediaSessionService() {
         account(ZonedDateTime.now())
         handler.removeCallbacks(tick)
         rules.unregisterOnSharedPreferenceChangeListener(ruleListener)
+        audioPrefs.unregisterOnSharedPreferenceChangeListener(audioPrefsListener)
         scope.cancel()
         releaseVoicePromptPlayer()
         session?.release()
