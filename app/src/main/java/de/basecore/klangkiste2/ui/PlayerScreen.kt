@@ -95,7 +95,7 @@ fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: App
         volumeLevel >= .549f -> Color(0xFFF1C40F)
         else -> Green
     }
-    val colorful = childMode && settings.colorfulControls
+    val colorful = childMode
     val playRandom: () -> Unit = {
         val currentId = vm.currentTrackId.value
         val allowedAge = vm.settings.value.maxAge
