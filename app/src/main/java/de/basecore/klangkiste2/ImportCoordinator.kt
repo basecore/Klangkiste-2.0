@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import androidx.room.withTransaction
 import de.basecore.klangkiste2.core.CueParser
+import de.basecore.klangkiste2.core.TafReader
 import de.basecore.klangkiste2.core.CoverImage
 import de.basecore.klangkiste2.core.ErrorMessages
 import de.basecore.klangkiste2.core.ErrorReport
@@ -30,7 +31,7 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
  private val app=context.applicationContext
  private val _candidates=MutableStateFlow<List<ImportCandidate>>(emptyList())
  val candidates=_candidates.asStateFlow()
- private val audioExt=setOf("mp3","m4a","ogg","wav","flac","aac")
+ private val audioExt=setOf("mp3","m4a","ogg","wav","flac","aac","taf")
  private val imageExt=setOf("jpg","jpeg","png","webp")
 
  fun clearCandidates(){_candidates.value=emptyList()}
@@ -41,7 +42,7 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
   runCatching{app.contentResolver.takePersistableUriPermission(treeUri,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)}
   val docs=withContext(Dispatchers.IO){walkTree(treeUri)}
   val audio=docs.filter{it.name.substringAfterLast('.',"").lowercase() in audioExt}
-  if(audio.isEmpty()){message("Keine unterstützten Audiodateien gefunden. Wähle einen Ordner mit MP3-, M4A-, OGG-, WAV-, FLAC- oder AAC-Dateien.");return@launch}
+  if(audio.isEmpty()){message("Keine unterstützten Audiodateien gefunden. Wähle einen Ordner mit MP3-, M4A-, OGG-, WAV-, FLAC-, AAC- oder TAF-Dateien.");return@launch}
   val metadataDoc=docs.firstOrNull{it.name.equals("klangkiste.json",true)||it.name.lowercase().startsWith("klangkiste")&&it.name.endsWith(".json",true)}
   val metadata=metadataDoc?.let{runCatching{PwaBackupCodec.parse(readText(Uri.parse(it.uriString)))}.getOrNull()}
   val groups=audio.groupBy{f->val parent=f.relativePath.substringBeforeLast('/',"");if(smart)parent.ifBlank{"root_${f.baseName()}"}else parent+"/"+f.baseName()}
@@ -60,7 +61,7 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
  fun scanSelectedFiles(uris:List<Uri>){scope.launch{
   val docs=withContext(Dispatchers.IO){uris.mapNotNull{uri->runCatching{app.contentResolver.takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION)};val name=displayName(uri)?:return@mapNotNull null;PickedDocument(uri.toString(),name,name)}}
   val audio=docs.filter{it.name.substringAfterLast('.',"").lowercase() in audioExt}
-  if(audio.isEmpty()){message("Keine Audiodatei ausgewählt. Wähle mindestens eine MP3-, M4A-, OGG-, WAV-, FLAC- oder AAC-Datei.");return@launch}
+  if(audio.isEmpty()){message("Keine Audiodatei ausgewählt. Wähle mindestens eine MP3-, M4A-, OGG-, WAV-, FLAC-, AAC- oder TAF-Datei.");return@launch}
   val metadataFile=docs.firstOrNull{it.name.startsWith("klangkiste",true)&&it.name.endsWith(".json",true)}
   val metadata=metadataFile?.let{runCatching{PwaBackupCodec.parse(readText(Uri.parse(it.uriString)))}.getOrNull()}
   _candidates.value=audio.groupBy{it.baseName().lowercase()}.map{(_,group)->
@@ -79,12 +80,30 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
    selected.forEachIndexed{index,c->
     message("Importiere ${index+1}/${selected.size}: ${c.title}")
     val id=c.legacyTagId?.takeIf{it.isNotBlank()}?:UUID.randomUUID().toString()
-    val parts=c.audioFiles.mapIndexed{i,file->AudioPartEntity(trackId=id,position=i,uriString=storePicked(file,copyToManaged,"audio"),displayName=file.name,managedCopy=copyToManaged)}
+    val taf = c.audioFiles.filter { it.name.endsWith(".taf", true) }
+    require(taf.isEmpty() || c.audioFiles.size == 1) { "TAF-Dateien bitte einzeln importieren, damit die Kapitel eindeutig bleiben." }
+    var tafChapters: List<Long> = emptyList()
+    val parts = if (taf.isEmpty()) {
+     c.audioFiles.mapIndexed{i,file->AudioPartEntity(trackId=id,position=i,uriString=storePicked(file,copyToManaged,"audio"),displayName=file.name,managedCopy=copyToManaged)}
+    } else {
+     val doc = taf.single()
+     val target = managedFile("audio", doc.baseName() + ".ogg")
+     tafChapters = withContext(Dispatchers.IO) {
+      try {
+       val source = app.contentResolver.openInputStream(Uri.parse(doc.uriString)) ?: error("TAF-Datei kann nicht geöffnet werden")
+       source.buffered().use { input -> target.outputStream().buffered().use { output -> TafReader.extract(input, output) } }
+      } catch (failure: Exception) {
+       target.delete()
+       throw failure
+      }
+     }
+     listOf(AudioPartEntity(trackId=id,position=0,uriString=Uri.fromFile(target).toString(),displayName=doc.name,managedCopy=true))
+    }
     var coverUri=c.cover?.let{storePicked(it,copyToManaged,"covers")}
     if(coverUri==null&&c.remoteCoverUrl?.startsWith("https://")==true)coverUri=runCatching{downloadToManaged(c.remoteCoverUrl,c.coverFileName?:"cover.jpg","covers")}.getOrNull()
     if(coverUri==null)coverUri=extractEmbeddedCover(c.audioFiles.firstOrNull())
     val cueText=c.cue?.let{runCatching{readText(Uri.parse(it.uriString))}.getOrNull()}?:c.remoteCueUrl?.takeIf{it.startsWith("https://")}?.let{runCatching{fetchText(it)}.getOrNull()}
-    val cueJson=cueText?.let{JSONArray(CueParser.parse(it).map{ch->JSONObject().put("title",ch.title).put("time",ch.timeSeconds)}).toString()}
+    val cueJson=if (tafChapters.isNotEmpty()) JSONArray(tafChapters.mapIndexed { i, ms -> JSONObject().put("title", "Kapitel ${i + 1}").put("time", ms / 1000.0) }).toString() else cueText?.let{JSONArray(CueParser.parse(it).map{ch->JSONObject().put("title",ch.title).put("time",ch.timeSeconds)}).toString()}
     val expected=c.expectedAudioNames.ifEmpty{c.audioFiles.map{it.name}}
     val track=TrackEntity(id=id,title=c.title,description=c.description,ageRecommendation=c.ageRecommendation,genre=c.genre,runtimeMinutes=c.runtimeMinutes,tagsCsv=c.tags.joinToString("|"),coverUri=coverUri,coverFileName=c.coverFileName?:c.cover?.name,expectedAudioNamesJson=JSONArray(expected).toString(),cueJson=cueJson,remoteAudioUrl=c.remoteAudioUrl,legacyTagId=c.legacyTagId)
     db.withTransaction{db.trackDao().upsert(track);if(parts.isNotEmpty()){db.audioPartDao().deleteForTrack(id);db.audioPartDao().upsertAll(parts)};c.legacyTagId?.takeIf{isRealTagId(it)}?.let{db.nfcTagDao().upsert(NfcTagEntity(it,id))}}
