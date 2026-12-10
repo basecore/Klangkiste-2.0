@@ -33,6 +33,7 @@ class PlaybackService : MediaSessionService() {
     private var maxAge: Int? = null
     private var baseVolume: Float? = null
     private var writingVolume = false
+    private var sleepFadeMs = SLEEP_FADE_MS
 
     private fun readSchedule() {
         fun window(value: String): ListeningWindow? = runCatching {
@@ -113,7 +114,17 @@ class PlaybackService : MediaSessionService() {
             restoreVolume()
             return
         }
-        if (!player.isPlaying || schedule.fadeSeconds == 0) { restoreVolume(); return }
+        if (!player.isPlaying) { restoreVolume(); return }
+        val sleepGain = if (remainingMs > 0L) fadeGain(remainingMs, sleepFadeMs) else 1f
+        val gain = minOf(sleepGain, parentalFadeGain(now, used))
+        if (gain < 1f) {
+            if (baseVolume == null) baseVolume = player.volume
+            volume(baseVolume!! * gain)
+        } else restoreVolume()
+    }
+
+    private fun parentalFadeGain(now: ZonedDateTime, used: Long): Float {
+        if (schedule.fadeSeconds == 0) return 1f
         val fade = schedule.fadeSeconds * 1000L
         val windows = listOfNotNull(schedule.allowedWindow) + schedule.quietHours.map { it.window }
         val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
@@ -136,10 +147,7 @@ class PlaybackService : MediaSessionService() {
             val left = daily * 60_000L - used
             if (left < Duration.between(now, nextMidnight).toMillis()) next = minOf(next, left)
         }
-        if (next < fade) {
-            if (baseVolume == null) baseVolume = player.volume
-            volume(baseVolume!! * (next.toFloat() / fade).coerceIn(0f, 1f))
-        } else restoreVolume()
+        return fadeGain(next, fade)
     }
 
     private val tick = object : Runnable {
@@ -187,8 +195,16 @@ class PlaybackService : MediaSessionService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         account(ZonedDateTime.now())
         when (intent?.action) {
-            ACTION_SET_SLEEP -> remainingMs = intent.getLongExtra(EXTRA_SECONDS, 0L).coerceAtLeast(0L) * 1000L
-            ACTION_CANCEL_SLEEP -> remainingMs = 0L
+            ACTION_SET_SLEEP -> {
+                val seconds = intent.getLongExtra(EXTRA_SECONDS, 0L).coerceIn(0L, Long.MAX_VALUE / 1000L)
+                remainingMs = seconds * 1000L
+                sleepFadeMs = remainingMs.coerceIn(1L, SLEEP_FADE_MS)
+                enforce()
+            }
+            ACTION_CANCEL_SLEEP -> {
+                remainingMs = 0L
+                enforce()
+            }
         }
         return super.onStartCommand(intent, flags, startId)
     }
@@ -240,6 +256,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
+        private const val SLEEP_FADE_MS = 20_000L
         const val ACTION_SET_SLEEP = "de.basecore.klangkiste2.action.SET_SLEEP"
         const val ACTION_CANCEL_SLEEP = "de.basecore.klangkiste2.action.CANCEL_SLEEP"
         const val EXTRA_SECONDS = "seconds"
