@@ -107,7 +107,7 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
                     ImportHint("Grüffelo/01.mp3 und Grüffelo/02.mp3 ergeben zusammen das Hörspiel „Grüffelo“. Dateien direkt im ausgewählten Ordner bleiben einzelne Titel.")
                     AdminAction("Titel nach Dateiname importieren") { flat.launch(null) }
                     ImportHint("Grüffelo.mp3 und Pettersson.mp3 ergeben zwei Titel, auch im selben Ordner. Gleiche Grundnamen im selben Ordner werden gebündelt. Beide Varianten durchsuchen Unterordner.")
-                    AdminAction("Dateien auswählen") { loose.launch(arrayOf("audio/*", "image/*", "application/json", "text/plain")) }
+                    AdminAction("Dateien auswählen") { loose.launch(arrayOf("*/*")) }
                     AdminAction("OHRKA installieren", vm::installOhrkaCatalog)
                     AdminAction("Online-Beispiele laden", vm::loadOnlineExamples)
                 }
