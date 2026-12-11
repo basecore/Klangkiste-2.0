@@ -283,6 +283,7 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  fun beginNfcPlaylistPairing(playlistId:String){
   pairingPlaylistId=playlistId
   pairingTrackId=null
+  pairingStop=false
   _message.value="Jetzt NFC-Tag an das Gerät halten."
  }
  private val nfcPrefs=app.getSharedPreferences("nfc_behavior",Context.MODE_PRIVATE)
@@ -431,11 +432,12 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  fun setAllHidden(hidden:Boolean){viewModelScope.launch{db.trackDao().setAllHidden(hidden);_message.value=if(hidden)"Alle Inhalte ausgeblendet." else "Alle Inhalte sichtbar."}}
  fun deleteTrack(track:TrackEntity){viewModelScope.launch{db.trackDao().delete(track.id);_message.value="Eintrag gelöscht."}}
  fun saveEditedTrack(track:TrackEntity){viewModelScope.launch{db.trackDao().upsert(track);_message.value="Änderungen gespeichert."}}
- fun beginNfcPairing(trackId:String){pairingTrackId=trackId;pairingPlaylistId=null;_message.value="Jetzt NFC-Tag an das Gerät halten."}
- fun onNfcTag(uid:String){viewModelScope.launch{val normalized=uid.replace(Regex("[:\\-\\s]"),"").uppercase(Locale.ROOT);log("scan",_currentTrackId.value,0.0,uid);if(pairingStop){pairingStop=false;nfcPrefs.edit().putString("stop_uid",normalized).apply();_nfcStopTag.value=normalized;_message.value="Stopp-Tag gespeichert.";return@launch};if(_isChildMode.value){if(normalized==nfcPrefs.getString("stop_uid",null)){stopByTag();return@launch};val tag=db.nfcTagDao().get(normalized);if(tag!=null){val item=tracks.value.firstOrNull{it.track.id==tag.trackId};if(item!=null){playTrackForTag(normalized,item);return@launch}}
-  val playlist=db.nfcPlaylistDao().getByNfcUid(normalized);if(playlist!=null){playPlaylistForTag(normalized,playlist);return@launch}
-  _message.value="Unbekannter NFC-Tag."
- }else{val target=pairingTrackId;if(target!=null){db.nfcTagDao().upsert(NfcTagEntity(normalized,target));pairingTrackId=null;_message.value="NFC-Tag gespeichert.";return@launch}
+ fun beginNfcPairing(trackId:String){pairingStop=false;pairingTrackId=trackId;pairingPlaylistId=null;_message.value="Jetzt NFC-Tag an das Gerät halten."}
+ private fun reverseUid(hex:String):String=hex.chunked(2).reversed().joinToString("")
+ fun onNfcTag(uid:String){viewModelScope.launch{val normalized=uid.replace(Regex("[:\\-\\s]"),"").uppercase(Locale.ROOT);log("scan",_currentTrackId.value,0.0,uid);if(pairingStop){pairingStop=false;nfcPrefs.edit().putString("stop_uid",normalized).apply();_nfcStopTag.value=normalized;_message.value="Stopp-Tag gespeichert.";return@launch};if(_isChildMode.value){if(normalized==nfcPrefs.getString("stop_uid",null)){stopByTag();return@launch};val tag=db.nfcTagDao().get(normalized)?:db.nfcTagDao().get(reverseUid(normalized));if(tag!=null){val item=tracks.value.firstOrNull{it.track.id==tag.trackId};if(item!=null){playTrackForTag(normalized,item);return@launch}}
+  val playlist=db.nfcPlaylistDao().getByNfcUid(normalized)?:db.nfcPlaylistDao().getByNfcUid(reverseUid(normalized));if(playlist!=null){playPlaylistForTag(normalized,playlist);return@launch}
+  _message.value="Unbekannter NFC-Tag: $normalized";logAsync("nfc_unknown",null,"UID $normalized ist nicht angelernt")
+ }else{val target=pairingTrackId;if(target!=null){db.nfcTagDao().upsert(NfcTagEntity(normalized,target));pairingTrackId=null;_message.value="NFC-Tag gespeichert: $normalized";return@launch}
   val playlistId=pairingPlaylistId;if(playlistId!=null){val playlist=db.nfcPlaylistDao().get(playlistId)?.playlist;if(playlist!=null){db.nfcPlaylistDao().upsert(playlist.copy(nfcUid=normalized,updatedAt=System.currentTimeMillis()));pairingPlaylistId=null;_message.value="NFC-Tag der Playlist zugeordnet."}else pairingPlaylistId=null;return@launch}
   _message.value="NFC-Tag erkannt: $uid"}}}
  fun speakTitle(title:String){if(!_ttsAvailable.value){_message.value=ttsStatus;return};tts?.speak(title,TextToSpeech.QUEUE_FLUSH,null,"klangkiste-title")}
