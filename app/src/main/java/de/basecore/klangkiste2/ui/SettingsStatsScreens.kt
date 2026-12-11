@@ -145,6 +145,30 @@ internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity
                 VoicePromptsSection(vm)
             }
         }
+        item(key = "nfc_behavior") {
+            val nfcMode by vm.nfcMode.collectAsState()
+            val stopOnRemove by vm.nfcStopOnRemove.collectAsState()
+            val stopTag by vm.nfcStopTag.collectAsState()
+            DashboardPanel("NFC-Tags & Fortsetzen", Mint) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Selection("Wie Toniebox", nfcMode == "toniebox") { vm.setNfcMode("toniebox") }
+                    Selection("Immer fortsetzen", nfcMode == "resume") { vm.setNfcMode("resume") }
+                    Selection("Immer von vorn", nfcMode == "restart") { vm.setNfcMode("restart") }
+                }
+                Note(when (nfcMode) {
+                    "resume" -> "Jedes Hörspiel startet dort, wo es zuletzt gestoppt wurde, auch nach einem anderen Tag."
+                    "restart" -> "Ein aufgelegter Tag startet das Hörspiel immer von vorn."
+                    else -> "Derselbe Tag nacheinander: weiter an der Stelle. Dazwischen ein anderer Tag: von vorn."
+                })
+                HorizontalDivider()
+                SettingSwitch("Beim Abnehmen stoppen", "Aus: Die Wiedergabe läuft weiter, wenn der Tag abgenommen wird. Dann kann ein Stopp-Tag genutzt werden.", stopOnRemove) { v -> vm.setNfcStopOnRemove(v) }
+                Text(if (stopTag == null) "Kein Stopp-Tag festgelegt" else "Stopp-Tag: $stopTag", style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = vm::beginStopTagPairing) { Text(if (stopTag == null) "Stopp-Tag anlernen" else "Stopp-Tag ändern") }
+                    if (stopTag != null) OutlinedButton(onClick = vm::clearStopTag) { Text("Stopp-Tag entfernen") }
+                }
+            }
+        }
         item(key = "listening_rules") { DashboardPanel("Hörregeln") { ListeningRules() } }
         item {
             DashboardPanel("Energie & Display") {
