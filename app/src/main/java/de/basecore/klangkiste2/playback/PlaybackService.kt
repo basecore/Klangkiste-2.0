@@ -1,5 +1,6 @@
 package de.basecore.klangkiste2.playback
 
+import android.content.Context
 import android.content.Intent
 import android.media.MediaPlayer
 import android.net.Uri
@@ -8,7 +9,10 @@ import android.os.Looper
 import android.os.SystemClock
 import androidx.media3.common.*
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import de.basecore.klangkiste2.core.*
@@ -34,6 +38,45 @@ class PlaybackService : MediaSessionService() {
     private var baseVolume: Float? = null
     private var writingVolume = false
     private var sleepFadeMs = SLEEP_FADE_MS
+    private val gainProcessor = GainAudioProcessor()
+    private var normalizationJob: Job? = null
+    private val audioPrefs by lazy { LoudnessPrefs.prefs(this) }
+    private val audioListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == LoudnessPrefs.KEY_ENABLED) applyNormalization(player.currentMediaItem)
+    }
+
+    private fun renderersFactory() = object : DefaultRenderersFactory(this) {
+        override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink =
+            DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .setAudioProcessors(arrayOf(gainProcessor))
+                .build()
+    }
+
+    private fun applyNormalization(item: MediaItem?) {
+        normalizationJob?.cancel()
+        val id = item?.mediaId?.takeIf { it.isNotBlank() }
+        val uri = item?.localConfiguration?.uri
+        if (id == null || uri == null || !LoudnessPrefs.isEnabled(this)) {
+            gainProcessor.targetGain = 1f
+            return
+        }
+        LoudnessPrefs.cached(this, id)?.let {
+            gainProcessor.targetGain = LoudnessMath.linearGain(it.rmsDb, it.peak)
+            return
+        }
+        gainProcessor.targetGain = 1f
+        normalizationJob = scope.launch {
+            val measured = withContext(Dispatchers.Default) {
+                runCatching { LoudnessAnalyzer.analyze(applicationContext, uri) { !isActive } }.getOrNull()
+            } ?: return@launch
+            LoudnessPrefs.store(this@PlaybackService, id, measured)
+            if (player.currentMediaItem?.mediaId == id && LoudnessPrefs.isEnabled(this@PlaybackService)) {
+                gainProcessor.targetGain = LoudnessMath.linearGain(measured.rmsDb, measured.peak)
+            }
+        }
+    }
 
     private fun readSchedule() {
         fun window(value: String): ListeningWindow? = runCatching {
@@ -160,7 +203,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         readSchedule()
-        player = ExoPlayer.Builder(this).build().apply {
+        player = ExoPlayer.Builder(this).setRenderersFactory(renderersFactory()).build().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_SPEECH).build(), true)
             setHandleAudioBecomingNoisy(true)
             repeatMode = Player.REPEAT_MODE_OFF
@@ -171,7 +214,7 @@ class PlaybackService : MediaSessionService() {
                     enforce()
                 }
                 override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { enforce() }
-                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { enforce() }
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { enforce(); applyNormalization(mediaItem) }
                 override fun onVolumeChanged(volume: Float) { if (!writingVolume && baseVolume != null) baseVolume = volume }
             })
         }
@@ -179,6 +222,7 @@ class PlaybackService : MediaSessionService() {
         scope.launch { db.settingsDao().observe().collect { maxAge = it?.maxAge ?: 99; enforce() } }
         scope.launch { db.trackDao().observeAll().collect { list -> ages = list.associate { it.track.id to it.track.ageRecommendation }; enforce() } }
         rules.registerOnSharedPreferenceChangeListener(ruleListener)
+        audioPrefs.registerOnSharedPreferenceChangeListener(audioListener)
         session = MediaSession.Builder(this, player).setCallback(object : MediaSession.Callback {
             override fun onPlayerCommandRequest(session: MediaSession, controller: MediaSession.ControllerInfo, playerCommand: Int): Int {
                 if (playerCommand == Player.COMMAND_PLAY_PAUSE && !player.playWhenReady) {
@@ -212,6 +256,7 @@ class PlaybackService : MediaSessionService() {
         account(ZonedDateTime.now())
         handler.removeCallbacks(tick)
         rules.unregisterOnSharedPreferenceChangeListener(ruleListener)
+        audioPrefs.unregisterOnSharedPreferenceChangeListener(audioListener)
         scope.cancel()
         releaseVoicePromptPlayer()
         session?.release()
