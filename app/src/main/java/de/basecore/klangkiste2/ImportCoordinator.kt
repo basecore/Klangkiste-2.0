@@ -4,11 +4,13 @@ import android.content.Context
 import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import androidx.room.withTransaction
 import de.basecore.klangkiste2.core.CueParser
 import de.basecore.klangkiste2.core.TafReader
 import de.basecore.klangkiste2.core.CoverImage
+import de.basecore.klangkiste2.core.CoverMatcher
 import de.basecore.klangkiste2.core.ErrorMessages
 import de.basecore.klangkiste2.core.ErrorReport
 import de.basecore.klangkiste2.data.*
@@ -45,13 +47,18 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
   if(audio.isEmpty()){message("Keine unterstützten Audiodateien gefunden. Wähle einen Ordner mit MP3-, M4A-, OGG-, WAV-, FLAC-, AAC- oder TAF-Dateien.");return@launch}
   val metadataDoc=docs.firstOrNull{it.name.equals("klangkiste.json",true)||it.name.lowercase().startsWith("klangkiste")&&it.name.endsWith(".json",true)}
   val metadata=metadataDoc?.let{runCatching{PwaBackupCodec.parse(readText(Uri.parse(it.uriString)))}.getOrNull()}
-  val groups=audio.groupBy{f->val parent=f.relativePath.substringBeforeLast('/',"");if(smart)parent.ifBlank{"root_${f.baseName()}"}else parent+"/"+f.baseName()}
+  val groups=audio.groupBy{f->val parent=f.parentPath();if(f.name.endsWith(".taf",true))parent+"/"+f.name else if(smart)parent.ifBlank{"root_${f.baseName()}"}else parent+"/"+f.baseName()}
   _candidates.value=groups.map{(key,group)->
    val ordered=group.sortedBy{it.name.lowercase()}
-   val parent=ordered.first().relativePath.substringBeforeLast('/',"")
-   val title=if(smart&&parent.isNotBlank())parent.substringAfterLast('/') else ordered.first().baseName().replace('_',' ')
-   val cover=docs.firstOrNull{it.relativePath.substringBeforeLast('/',"")==parent&&it.name.substringAfterLast('.',"").lowercase() in imageExt}
-   val cue=docs.firstOrNull{it.relativePath.substringBeforeLast('/',"")==parent&&it.name.substringAfterLast('.',"").equals("cue",true)}
+   val parent=ordered.first().parentPath()
+   val folderAudio=audio.filter{it.parentPath()==parent}
+   val isTaf=ordered.any{it.name.endsWith(".taf",true)}
+   val singleTafInFolder=folderAudio.count{it.name.endsWith(".taf",true)}==1
+   val title=if(smart&&parent.isNotBlank()&&(!isTaf||singleTafInFolder))parent.substringAfterLast('/') else ordered.first().baseName().replace('_',' ')
+   val images=docs.filter{it.parentPath()==parent&&it.name.substringAfterLast('.',"").lowercase() in imageExt}
+   val coverName=CoverMatcher.pick(images.map{it.name},ordered.map{it.name},folderAudio.map{it.name})
+   val cover=coverName?.let{n->images.firstOrNull{it.name==n}}
+   val cue=docs.firstOrNull{it.parentPath()==parent&&it.name.substringAfterLast('.',"").equals("cue",true)}
    val old=metadata?.tracks?.firstOrNull{it.name.equals(title,true)}
    ImportCandidate(title=title,audioFiles=ordered,cover=cover,cue=cue,description=old?.description?:"",ageRecommendation=old?.age,genre=old?.genre?:"Hörspiel",runtimeMinutes=old?.runtime,tags=old?.tags?:emptyList(),expectedAudioNames=ordered.map{it.name},coverFileName=cover?.name,legacyTagId=old?.tagId)
   }
@@ -65,7 +72,7 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
   val metadataFile=docs.firstOrNull{it.name.startsWith("klangkiste",true)&&it.name.endsWith(".json",true)}
   val metadata=metadataFile?.let{runCatching{PwaBackupCodec.parse(readText(Uri.parse(it.uriString)))}.getOrNull()}
   _candidates.value=audio.groupBy{it.baseName().lowercase()}.map{(_,group)->
-   val first=group.first();val base=first.baseName();val cover=docs.firstOrNull{it.name.substringBeforeLast('.',"").equals(base,true)&&it.name.substringAfterLast('.',"").lowercase() in imageExt}
+   val first=group.first();val base=first.baseName();val cover=docs.firstOrNull{it.name.substringBeforeLast('.',"").equals(base,true)&&it.name.substringAfterLast('.',"").lowercase() in imageExt}?:findSiblingCover(first,base)
    val cue=docs.firstOrNull{it.name.substringBeforeLast('.',"").equals(base,true)&&it.name.endsWith(".cue",true)}
    val old=metadata?.tracks?.firstOrNull{it.name.equals(base,true)}
    ImportCandidate(title=old?.name?:base.replace('_',' '),audioFiles=group,cover=cover,cue=cue,description=old?.description?:"",ageRecommendation=old?.age,genre=old?.genre?:"Hörspiel",runtimeMinutes=old?.runtime,tags=old?.tags?:emptyList(),expectedAudioNames=group.map{it.name},coverFileName=cover?.name,legacyTagId=old?.tagId)
@@ -180,6 +187,21 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
   }.onFailure{onError(ErrorMessages.importFailed("Online-Beispiele: ${it.message}. Prüfe die Internetverbindung."))}
  }}
 
+ private suspend fun findSiblingCover(doc:PickedDocument,base:String):PickedDocument?=withContext(Dispatchers.IO){
+  runCatching{
+   val uri=Uri.parse(doc.uriString)
+   if(!DocumentsContract.isDocumentUri(app,uri))return@runCatching null
+   val authority=uri.authority?:return@runCatching null
+   val docId=DocumentsContract.getDocumentId(uri)
+   val prefix=when{docId.contains('/')->docId.substringBeforeLast('/')+"/";docId.contains(':')->docId.substringBeforeLast(':')+":";else->return@runCatching null}
+   for(ext in listOf("jpg","jpeg","png","webp","JPG","JPEG","PNG","WEBP")){
+    val candidate=DocumentsContract.buildDocumentUri(authority,prefix+base+"."+ext)
+    val readable=runCatching{app.contentResolver.openInputStream(candidate)?.use{true}?:false}.getOrDefault(false)
+    if(readable)return@runCatching PickedDocument(candidate.toString(),"$base.$ext","$base.$ext")
+   }
+   null
+  }.getOrNull()
+ }
  private suspend fun extractEmbeddedCover(doc:PickedDocument?):String?{
   if(doc==null)return null
   return withContext(Dispatchers.IO){
@@ -212,6 +234,7 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
  private suspend fun fetchText(url:String):String=withContext(Dispatchers.IO){require(url.startsWith("https://"));val c=URL(url).openConnection() as HttpURLConnection;c.connectTimeout=15000;c.readTimeout=30000;try{c.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()}}finally{c.disconnect()}}
  private suspend fun readText(uri:Uri):String=withContext(Dispatchers.IO){app.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use{it.readText()}?:error("Datei konnte nicht gelesen werden")}
  private fun PickedDocument.baseName():String=name.substringBeforeLast('.',name)
+ private fun PickedDocument.parentPath():String=relativePath.substringBeforeLast('/',"")
  private fun isRealTagId(id:String):Boolean=!id.startsWith("manual_")&&!id.startsWith("folder_")&&!id.startsWith("ohrka-")&&!id.startsWith("example-")&&!id.startsWith("system_")
  private fun normalizeUid(id:String)=id.replace(Regex("[:\\-\\s]"),"").uppercase()
  private fun displayName(uri:Uri):String?=app.contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use{if(it.moveToFirst())it.getString(0) else null}
