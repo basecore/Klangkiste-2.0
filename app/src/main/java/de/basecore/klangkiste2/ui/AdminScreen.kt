@@ -70,7 +70,10 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
     val storage by vm.storageOverview.collectAsState()
     val nfcCounts by vm.nfcCounts.collectAsState()
     val nfcPlaylists by vm.nfcPlaylists.collectAsState()
+    val nfcTags by vm.nfcTags.collectAsState()
+    val nfcConflict by vm.nfcConflict.collectAsState()
     var playlistTarget by remember { mutableStateOf<String?>(null) }
+    var nfcManageId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { vm.refreshStorageOverview() }
     val smart = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let { uri -> vm.scanFolder(uri, true) } }
     val flat = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { it?.let { uri -> vm.scanFolder(uri, false) } }
@@ -189,6 +192,7 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
                             DropdownMenuItem(text = { Text("Abspielen") }, enabled = item.audioParts.isNotEmpty(), onClick = { menu = false; vm.playTrack(item) })
                             DropdownMenuItem(text = { Text("Bearbeiten") }, onClick = { menu = false; editId = track.id })
                             DropdownMenuItem(text = { Text("NFC-Tag zuordnen") }, onClick = { menu = false; vm.beginNfcPairing(track.id) })
+                            DropdownMenuItem(text = { Text("NFC-Tags verwalten") }, onClick = { menu = false; nfcManageId = track.id })
                             DropdownMenuItem(text = { Text("Zur Playlist hinzufügen") }, onClick = { menu = false; playlistTarget = track.id })
                             DropdownMenuItem(text = { Text(if (track.hiddenInLibrary) "Einblenden" else "Ausblenden") }, onClick = { menu = false; vm.toggleHidden(track) })
                             if (item.audioParts.isEmpty() && !track.remoteAudioUrl.isNullOrBlank()) DropdownMenuItem(
@@ -232,6 +236,11 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
             playlistTarget = null
         }
     }
+    nfcManageId?.let { id ->
+        NfcTagsDialog(tracks.firstOrNull { it.track.id == id }?.track?.title ?: "", nfcTags.filter { it.trackId == id },
+            onAdd = { vm.beginNfcPairing(id); nfcManageId = null }, onDelete = vm::deleteNfcTag, onClose = { nfcManageId = null })
+    }
+    nfcConflict?.let { c -> NfcConflictDialog(c, vm::confirmNfcConflict, vm::dismissNfcConflict) }
     if (clear) DeleteConfirmation("Datenbank leeren?", "Tracks, NFC-Zuordnungen und Verlauf werden gelöscht.", { clear = false }) { vm.clearAll(); clear = false }
 }
 

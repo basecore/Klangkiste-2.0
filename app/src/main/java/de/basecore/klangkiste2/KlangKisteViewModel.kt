@@ -434,11 +434,39 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  fun saveEditedTrack(track:TrackEntity){viewModelScope.launch{db.trackDao().upsert(track);_message.value="Änderungen gespeichert."}}
  fun beginNfcPairing(trackId:String){pairingStop=false;pairingTrackId=trackId;pairingPlaylistId=null;_message.value="Jetzt NFC-Tag an das Gerät halten."}
  private fun reverseUid(hex:String):String=hex.chunked(2).reversed().joinToString("")
+ val nfcTags:StateFlow<List<NfcTagEntity>> = db.nfcTagDao().observeAll().stateIn(viewModelScope,SharingStarted.Eagerly,emptyList())
+ private val _nfcConflict=MutableStateFlow<NfcConflict?>(null);val nfcConflict=_nfcConflict.asStateFlow()
+ private suspend fun assignNfc(uid:String,trackId:String?,playlistId:String?){
+  for(u in listOf(uid,reverseUid(uid)).distinct()){db.nfcTagDao().delete(u);db.nfcPlaylistDao().clearUid(u)}
+  if(trackId!=null)db.nfcTagDao().upsert(NfcTagEntity(uid,trackId))
+  else if(playlistId!=null)db.nfcPlaylistDao().get(playlistId)?.playlist?.let{db.nfcPlaylistDao().upsert(it.copy(nfcUid=uid,updatedAt=System.currentTimeMillis()))}
+ }
+ private suspend fun requestNfcAssign(uid:String,trackId:String?,playlistId:String?){
+  val targetLabel=if(trackId!=null)"Hörbuch „${tracks.value.firstOrNull{it.track.id==trackId}?.track?.title?:"?"}“" else "Playlist „${playlistId?.let{db.nfcPlaylistDao().get(it)?.playlist?.name}?:"?"}“"
+  for(u in listOf(uid,reverseUid(uid)).distinct()){
+   val tag=db.nfcTagDao().get(u)
+   if(tag!=null){
+    if(trackId!=null&&tag.trackId==trackId){_message.value="Dieser Tag ist bereits diesem Hörbuch zugeordnet.";return}
+    val owner="Hörbuch „${tracks.value.firstOrNull{it.track.id==tag.trackId}?.track?.title?:"?"}“"
+    _nfcConflict.value=NfcConflict(uid,owner,targetLabel,trackId,playlistId);return
+   }
+   val pl=db.nfcPlaylistDao().getByNfcUid(u)
+   if(pl!=null){
+    if(playlistId!=null&&pl.playlist.id==playlistId){_message.value="Dieser Tag ist bereits dieser Playlist zugeordnet.";return}
+    _nfcConflict.value=NfcConflict(uid,"Playlist „${pl.playlist.name}“",targetLabel,trackId,playlistId);return
+   }
+  }
+  assignNfc(uid,trackId,playlistId)
+  _message.value="NFC-Tag gespeichert: $uid"
+ }
+ fun confirmNfcConflict(){val c=_nfcConflict.value?:return;_nfcConflict.value=null;viewModelScope.launch{assignNfc(c.uid,c.forTrackId,c.forPlaylistId);logAsync("nfc_reassign",c.forTrackId,"Tag ${c.uid} von ${c.ownerLabel} zu ${c.targetLabel}");_message.value="NFC-Tag zugewiesen: ${c.uid}"}}
+ fun dismissNfcConflict(){_nfcConflict.value=null;_message.value="Zuordnung abgebrochen."}
+ fun deleteNfcTag(uid:String){viewModelScope.launch{db.nfcTagDao().delete(uid);logAsync("nfc_tag_deleted",null,"Tag $uid entfernt");_message.value="NFC-Tag entfernt."}}
  fun onNfcTag(uid:String){viewModelScope.launch{val normalized=uid.replace(Regex("[:\\-\\s]"),"").uppercase(Locale.ROOT);log("scan",_currentTrackId.value,0.0,uid);if(pairingStop){pairingStop=false;nfcPrefs.edit().putString("stop_uid",normalized).apply();_nfcStopTag.value=normalized;_message.value="Stopp-Tag gespeichert.";return@launch};if(_isChildMode.value){if(normalized==nfcPrefs.getString("stop_uid",null)){stopByTag();return@launch};val tag=db.nfcTagDao().get(normalized)?:db.nfcTagDao().get(reverseUid(normalized));if(tag!=null){val item=tracks.value.firstOrNull{it.track.id==tag.trackId};if(item!=null){playTrackForTag(normalized,item);return@launch}}
   val playlist=db.nfcPlaylistDao().getByNfcUid(normalized)?:db.nfcPlaylistDao().getByNfcUid(reverseUid(normalized));if(playlist!=null){playPlaylistForTag(normalized,playlist);return@launch}
   _message.value="Unbekannter NFC-Tag: $normalized";logAsync("nfc_unknown",null,"UID $normalized ist nicht angelernt")
- }else{val target=pairingTrackId;if(target!=null){db.nfcTagDao().upsert(NfcTagEntity(normalized,target));pairingTrackId=null;_message.value="NFC-Tag gespeichert: $normalized";return@launch}
-  val playlistId=pairingPlaylistId;if(playlistId!=null){val playlist=db.nfcPlaylistDao().get(playlistId)?.playlist;if(playlist!=null){db.nfcPlaylistDao().upsert(playlist.copy(nfcUid=normalized,updatedAt=System.currentTimeMillis()));pairingPlaylistId=null;_message.value="NFC-Tag der Playlist zugeordnet."}else pairingPlaylistId=null;return@launch}
+ }else{val target=pairingTrackId;if(target!=null){pairingTrackId=null;requestNfcAssign(normalized,target,null);return@launch}
+  val playlistId=pairingPlaylistId;if(playlistId!=null){pairingPlaylistId=null;requestNfcAssign(normalized,null,playlistId);return@launch}
   _message.value="NFC-Tag erkannt: $uid"}}}
  fun speakTitle(title:String){if(!_ttsAvailable.value){_message.value=ttsStatus;return};tts?.speak(title,TextToSpeech.QUEUE_FLUSH,null,"klangkiste-title")}
  fun clearAll(){viewModelScope.launch{controller?.stop();db.withTransaction{db.trackDao().deleteAll();db.nfcTagDao().clear();db.nfcPlaylistDao().clear();db.statsDao().clear()};_message.value="Bibliothek und Verlauf geleert."}}
