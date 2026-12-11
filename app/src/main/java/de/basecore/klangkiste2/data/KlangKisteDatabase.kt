@@ -126,7 +126,7 @@ data class AppSettingsEntity(
     val backgroundColor: String = "#FFFFFF",
     val backgroundUri: String? = null,
     val keepScreenOn: Boolean = true,
-    val ecoMode: Boolean = false,
+    val ecoMode: Boolean = true,
     val adminListView: Boolean = true,
     val storageMode: String = "reference",
     val ttsEnabled: Boolean = false,
@@ -161,6 +161,8 @@ data class TrackWithAudio(
     @Query("SELECT * FROM nfc_tags WHERE uid=:uid LIMIT 1") suspend fun get(uid: String): NfcTagEntity?
     @Query("SELECT trackId, COUNT(*) AS count FROM nfc_tags GROUP BY trackId") fun observeCounts(): Flow<List<NfcTagCount>>
     @Upsert suspend fun upsert(tag: NfcTagEntity)
+    @Query("SELECT * FROM nfc_tags ORDER BY createdAt DESC") fun observeAll(): Flow<List<NfcTagEntity>>
+    @Query("DELETE FROM nfc_tags WHERE uid=:uid") suspend fun delete(uid: String)
     @Query("DELETE FROM nfc_tags") suspend fun clear()
 }
 
@@ -192,6 +194,7 @@ data class TrackWithAudio(
         insertItems(items)
     }
 
+    @Query("UPDATE nfc_playlists SET nfcUid=NULL WHERE nfcUid=:uid") suspend fun clearUid(uid: String)
     @Query("DELETE FROM nfc_playlists") suspend fun clear()
 }
 
