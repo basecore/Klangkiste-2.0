@@ -186,6 +186,7 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  }
  fun playNfcPlaylist(playlist:NfcPlaylistWithItems){
   viewModelScope.launch{
+   tagStartPending=false
    if(_sleeping.value)return@launch
    val playable=NfcPlaylistQueue.orderedTracks(playlist.items,tracks.value)
    if(playable.isEmpty()){_message.value="Die NFC-Playlist enthält keine abspielbaren Titel.";return@launch}
@@ -319,16 +320,17 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
   viewModelScope.launch{db.trackDao().get(id)?.let{db.trackDao().upsert(it.copy(lastTrackIndex=index,lastPositionMs=position,lastPlayedAt=System.currentTimeMillis()))}}
  }
  private fun playTrackForTag(uid:String,item:TrackWithAudio){
-  if(tagAlreadyActive(uid))return
+  if(tagAlreadyActive(uid)){logAsync("nfc_debug",item.track.id,"übersprungen: aktiv=$activeNfcUid modus=${_nfcMode.value}");return}
   flushCurrent()
   val resume=resumeForTag(uid)
+  logAsync("nfc_debug",item.track.id,"start: tag=$uid modus=${_nfcMode.value} fortsetzen=$resume")
   val start=if(resume)item else item.copy(track=item.track.copy(lastTrackIndex=0,lastPositionMs=0L))
   tagStartPending=true
   playTrack(start)
   rememberTag(uid);activePlaylistUid=null
  }
  private fun playPlaylistForTag(uid:String,playlist:NfcPlaylistWithItems){
-  if(tagAlreadyActive(uid))return
+  if(tagAlreadyActive(uid)){logAsync("nfc_debug",null,"Playlist übersprungen: aktiv=$activeNfcUid modus=${_nfcMode.value}");return}
   flushCurrent()
   val saved=if(resumeForTag(uid))nfcPrefs.getString("pl_$uid",null)?.split("|") else null
   pendingPlaylistIndex=saved?.getOrNull(0)?.toIntOrNull()?:0
