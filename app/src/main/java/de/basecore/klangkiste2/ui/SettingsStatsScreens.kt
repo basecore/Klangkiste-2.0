@@ -343,6 +343,9 @@ fun StatsScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>) {
                 }
             }
         }
+        item(key = "statistics_reset") {
+            StatsResetPanel(eventCount = events.size, onReset = vm::resetStatistics)
+        }
     }
 }
 
