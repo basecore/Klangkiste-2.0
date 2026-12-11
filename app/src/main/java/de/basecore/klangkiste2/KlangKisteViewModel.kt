@@ -26,6 +26,8 @@ import de.basecore.klangkiste2.data.*
 import de.basecore.klangkiste2.playback.PlaybackService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.concurrent.Executor
 import java.util.Locale
@@ -82,6 +84,7 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  private var sleepJob:Job?=null
  private var sleepPlayer:MediaPlayer?=null
  private var sessionStartMs:Long?=null
+ private val statsWriteMutex=Mutex()
  private var lastSavedAt=0L
  private var pairingTrackId:String?=null
  private var pairingPlaylistId:String?=null
@@ -340,7 +343,25 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
  fun dismissSleepView(){cancelRunningSleepTimer();releaseSleepSound();_sleeping.value=false;_blackout.value=false;_sleepStoriesRemaining.value=_sleepStoryLimit.value;setChildMode(false)}
  private fun finishSession(){val start=sessionStartMs?:return;sessionStartMs=null;val seconds=(System.currentTimeMillis()-start)/1000.0;if(seconds>2)logAsync("stop",_currentTrackId.value,"Wiedergabe pausiert",seconds);persistPosition()}
  private fun persistPosition(){val c=controller?:return;val id=c.currentMediaItem?.mediaId?:_currentTrackId.value?:return;viewModelScope.launch{db.trackDao().get(id)?.let{db.trackDao().upsert(it.copy(lastTrackIndex=c.currentMediaItemIndex.coerceAtLeast(0),lastPositionMs=c.currentPosition.coerceAtLeast(0),lastPlayedAt=System.currentTimeMillis()))}}}
- private suspend fun log(type:String,id:String?,duration:Double,detail:String){db.statsDao().insert(PlaybackEventEntity(timestamp=System.currentTimeMillis(),type=type,trackId=id,durationSec=duration,details=detail))}
+ fun resetStatistics(){
+  viewModelScope.launch{
+   statsWriteMutex.withLock{
+    if(sessionStartMs!=null)sessionStartMs=System.currentTimeMillis()
+    try{
+     db.statsDao().clear()
+     showMessage("Statistik zurückgesetzt.")
+    }catch(cancelled:CancellationException){
+     throw cancelled
+    }catch(error:android.database.sqlite.SQLiteException){
+     ErrorLog.add("statistics reset failed: ${error.message}")
+     showMessage("Die Statistik konnte nicht zurückgesetzt werden.")
+    }
+   }
+  }
+ }
+ private suspend fun log(type:String,id:String?,duration:Double,detail:String){
+  statsWriteMutex.withLock{db.statsDao().insert(PlaybackEventEntity(timestamp=System.currentTimeMillis(),type=type,trackId=id,durationSec=duration,details=detail))}
+ }
  private fun logAsync(type:String,id:String?,detail:String,duration:Double=0.0){viewModelScope.launch{log(type,id,duration,detail)}}
  fun toggleHidden(track:TrackEntity){viewModelScope.launch{db.trackDao().upsert(track.copy(hiddenInLibrary=!track.hiddenInLibrary))}}
  fun setAllHidden(hidden:Boolean){viewModelScope.launch{db.trackDao().setAllHidden(hidden);_message.value=if(hidden)"Alle Inhalte ausgeblendet." else "Alle Inhalte sichtbar."}}
