@@ -1,0 +1,1653 @@
+===== app/src/main/java/de/basecore/klangkiste2/core/ThemeCodec.kt =====
+package de.basecore.klangkiste2.core
+
+import org.json.JSONObject
+import java.util.Base64
+import kotlin.math.pow
+
+data class KidTheme(
+    val name: String,
+    val background: String,
+    val backgroundImageBase64: String?,
+    val sleepBackground: String,
+    val sleepBackgroundImageBase64: String?,
+    val play: String,
+    val pause: String,
+    val volumeUp: String,
+    val volumeDown: String,
+    val previous: String,
+    val rewind: String,
+    val forward: String,
+    val next: String,
+    val backgroundMode: String = "color",
+    val sleepBackgroundMode: String = "color"
+)
+
+object ThemeCodec {
+    const val FORMAT = "klangkiste-theme"
+    const val VERSION = 1
+    private const val MAX_JSON_CHARS = 512 * 1024
+    private const val MAX_IMAGE_CHARS = 384 * 1024
+    private val colorPattern = Regex("^#[0-9A-Fa-f]{6}$")
+
+    val PRINCESS_JSON = """
+        {
+          "format": "klangkiste-theme",
+          "version": 1,
+          "name": "Prinzessin",
+          "background": "#FFF0F7",
+          "sleepBackground": "#FFE3F1",
+          "buttons": {
+            "play": "#EC4899",
+            "pause": "#DB2777",
+            "volumeUp": "#F472B6",
+            "volumeDown": "#C084FC",
+            "previous": "#A855F7",
+            "rewind": "#F472B6",
+            "forward": "#C084FC",
+            "next": "#9333EA"
+          }
+        }
+    """.trimIndent()
+
+    val OCEAN_JSON = """
+        {
+          "format": "klangkiste-theme",
+          "version": 1,
+          "name": "Ozean",
+          "background": "#EAF6FF",
+          "sleepBackground": "#DFF3FF",
+          "buttons": {
+            "play": "#0EA5E9",
+            "pause": "#0284C7",
+            "volumeUp": "#38BDF8",
+            "volumeDown": "#60A5FA",
+            "previous": "#2563EB",
+            "rewind": "#38BDF8",
+            "forward": "#60A5FA",
+            "next": "#1D4ED8"
+          }
+        }
+    """.trimIndent()
+
+    fun parse(json: String): Result<KidTheme> = runCatching {
+        require(json.length <= MAX_JSON_CHARS) { "Die Theme-Datei ist zu groß." }
+        val root = JSONObject(json)
+        require(root.optString("format") == FORMAT) { "Unbekanntes Theme-Format." }
+        require(root.optInt("version") == VERSION) { "Nicht unterstützte Theme-Version." }
+        val name = root.optString("name").trim()
+        require(name.isNotEmpty() && name.length <= 40) { "Der Theme-Name fehlt oder ist zu lang." }
+        val background = validColor(root.optString("background"), "Hintergrund")
+        val sleepBackground = validColor(root.optString("sleepBackground"), "Schlaf-Hintergrund")
+        val backgroundMode = validMode(root.optString("backgroundMode", "color"), "Hintergrund")
+        val sleepBackgroundMode = validMode(root.optString("sleepBackgroundMode", "color"), "Schlaf-Hintergrund")
+        val buttons = root.optJSONObject("buttons") ?: error("Tastenfarben fehlen.")
+        val image = root.optString("backgroundImageBase64").takeIf { it.isNotBlank() }
+        image?.let {
+            require(it.length <= MAX_IMAGE_CHARS) { "Das Hintergrundbild ist zu groß." }
+            require(isSupportedImage(it)) { "Das Hintergrundbild wird nicht unterstützt." }
+        }
+        val sleepImage = root.optString("sleepBackgroundImageBase64").takeIf { it.isNotBlank() }
+        sleepImage?.let {
+            require(it.length <= MAX_IMAGE_CHARS) { "Das Schlaf-Hintergrundbild ist zu groß." }
+            require(isSupportedImage(it)) { "Das Schlaf-Hintergrundbild wird nicht unterstützt." }
+        }
+        KidTheme(
+            name = name,
+            background = background,
+            backgroundImageBase64 = image,
+            sleepBackground = sleepBackground,
+            sleepBackgroundImageBase64 = sleepImage,
+            backgroundMode = backgroundMode,
+            sleepBackgroundMode = sleepBackgroundMode,
+            play = validColor(buttons.optString("play"), "Wiedergabe"),
+            pause = validColor(buttons.optString("pause"), "Pause"),
+            volumeUp = validColor(buttons.optString("volumeUp"), "Lauter"),
+            volumeDown = validColor(buttons.optString("volumeDown"), "Leiser"),
+            previous = validColor(buttons.optString("previous"), "Zum Anfang"),
+            rewind = validColor(buttons.optString("rewind"), "Zurück"),
+            forward = validColor(buttons.optString("forward"), "Vor"),
+            next = validColor(buttons.optString("next"), "Weiter")
+        )
+    }
+
+    fun serialize(theme: KidTheme): String {
+        val buttons = JSONObject()
+            .put("play", theme.play)
+            .put("pause", theme.pause)
+            .put("volumeUp", theme.volumeUp)
+            .put("volumeDown", theme.volumeDown)
+            .put("previous", theme.previous)
+            .put("rewind", theme.rewind)
+            .put("forward", theme.forward)
+            .put("next", theme.next)
+        val root = JSONObject()
+            .put("format", FORMAT)
+            .put("version", VERSION)
+            .put("name", theme.name)
+            .put("background", theme.background)
+            .put("sleepBackground", theme.sleepBackground)
+            .put("backgroundMode", theme.backgroundMode)
+            .put("sleepBackgroundMode", theme.sleepBackgroundMode)
+        theme.backgroundImageBase64?.takeIf { it.isNotBlank() }?.let { root.put("backgroundImageBase64", it) }
+        theme.sleepBackgroundImageBase64?.takeIf { it.isNotBlank() }?.let { root.put("sleepBackgroundImageBase64", it) }
+        root.put("buttons", buttons)
+        return root.toString(2)
+    }
+
+    fun foregroundFor(hex: String): String {
+        val rgb = parseRgb(hex)
+        val luminance = 0.2126 * linear(rgb[0]) + 0.7152 * linear(rgb[1]) + 0.0722 * linear(rgb[2])
+        return if (luminance > 0.34) "#111111" else "#FFFFFF"
+    }
+
+    private fun validMode(value: String, label: String): String {
+        val mode = value.ifBlank { "color" }
+        require(mode in setOf("original", "color", "image")) { "Ungültiger $label-Modus." }
+        return mode
+    }
+
+    private fun validColor(value: String, label: String): String {
+        require(colorPattern.matches(value)) { "Ungültige $label-Farbe. Erwartet wird #RRGGBB." }
+        return value.uppercase()
+    }
+
+    private fun isSupportedImage(base64: String): Boolean {
+        val clean = base64.replace(Regex("\\s"), "")
+        return clean.startsWith("iVBORw0KGgo") || clean.startsWith("/9j/") || clean.startsWith("UklGR")
+    }
+
+    private fun parseRgb(hex: String): IntArray {
+        val clean = hex.removePrefix("#")
+        return intArrayOf(
+            clean.substring(0, 2).toInt(16),
+            clean.substring(2, 4).toInt(16),
+            clean.substring(4, 6).toInt(16)
+        )
+    }
+
+    private fun linear(channel: Int): Double {
+        val value = channel / 255.0
+        return if (value <= 0.03928) value / 12.92 else ((value + 0.055) / 1.055).pow(2.4)
+    }
+}
+
+===== app/src/main/java/de/basecore/klangkiste2/ui/KidThemeEditor.kt =====
+package de.basecore.klangkiste2.ui
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.JsonReader
+import android.util.JsonToken
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import de.basecore.klangkiste2.core.KidTheme
+import de.basecore.klangkiste2.core.ThemeCodec
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.util.Base64
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val MaxThemeBytes = 512 * 1024
+private const val MaxImageBytes = 288 * 1024
+private const val MaxSourceImageBytes = 10 * 1024 * 1024
+private val buttonKeys = listOf("play", "pause", "volumeUp", "volumeDown", "previous", "rewind", "forward", "next")
+private val labels = listOf("Wiedergabe", "Pause", "Lauter", "Leiser", "Zum Anfang", "30 s zurück", "30 s vor", "Weiter")
+private val symbols = listOf("▶", "Ⅱ", "+", "−", "|◀", "−30", "+30", "▶|")
+private val rgb = Regex("#[0-9a-fA-F]{6}")
+private val palette = listOf(
+    "#FFFFFF", "#F8FAFC", "#E2E8F0", "#94A3B8", "#475569", "#1E293B", "#000000",
+    "#FEE2E2", "#FCA5A5", "#EF4444", "#B91C1C", "#7F1D1D",
+    "#FFEDD5", "#FDBA74", "#F97316", "#C2410C", "#7C2D12",
+    "#FEF3C7", "#FCD34D", "#F59E0B", "#B45309", "#78350F",
+    "#DCFCE7", "#86EFAC", "#22C55E", "#15803D", "#14532D",
+    "#D1FAE5", "#6EE7B7", "#10B981", "#047857", "#064E3B",
+    "#CFFAFE", "#67E8F9", "#06B6D4", "#0E7490", "#164E63",
+    "#DBEAFE", "#93C5FD", "#3B82F6", "#1D4ED8", "#1E3A8A",
+    "#EDE9FE", "#C4B5FD", "#8B5CF6", "#6D28D9", "#4C1D95",
+    "#FCE7F3", "#F9A8D4", "#EC4899", "#BE185D", "#831843"
+)
+
+private fun InputStream.readLimited(limit: Int): ByteArray {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val count = read(buffer, 0, minOf(buffer.size, limit - out.size() + 1))
+        if (count < 0) return out.toByteArray()
+        require(out.size() + count <= limit) { "Die Datei ist zu groß." }
+        out.write(buffer, 0, count)
+    }
+}
+
+internal fun decodeThemeBitmap(bytes: ByteArray): android.graphics.Bitmap {
+    require(bytes.size in 1..MaxImageBytes) { "Das Bild ist leer oder größer als 288 KiB." }
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    require(bounds.outMimeType in setOf("image/png", "image/jpeg")) { "Nur PNG- und JPEG-Bilder werden unterstützt." }
+    require(bounds.outWidth in 1..1600 && bounds.outHeight in 1..1600) { "Das Bild darf höchstens 1600 × 1600 Pixel groß sein." }
+    return requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size)) { "Das Bild kann nicht gelesen werden." }
+}
+
+private fun prepareImage(bytes: ByteArray): String {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    require(bounds.outMimeType in setOf("image/png", "image/jpeg")) { "Nur PNG- und JPEG-Bilder werden unterstützt." }
+    require(bounds.outWidth > 0 && bounds.outHeight > 0) { "Das Bild kann nicht gelesen werden." }
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= 1 && bounds.outHeight / (sample * 2) >= 1 &&
+        (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600)
+    ) sample *= 2
+    val decoded = BitmapFactory.decodeByteArray(
+        bytes,
+        0,
+        bytes.size,
+        BitmapFactory.Options().apply { inSampleSize = sample }
+    ) ?: error("Das Bild kann nicht gelesen werden.")
+    val scaled = if (decoded.width > 1600 || decoded.height > 1600) {
+        val scale = minOf(1600f / decoded.width, 1600f / decoded.height)
+        Bitmap.createScaledBitmap(
+            decoded,
+            (decoded.width * scale).toInt().coerceAtLeast(1),
+            (decoded.height * scale).toInt().coerceAtLeast(1),
+            true
+        )
+    } else decoded
+    var quality = 90
+    var encoded: ByteArray
+    do {
+        val stream = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, quality, stream)
+        encoded = stream.toByteArray()
+        quality -= 10
+    } while (encoded.size > MaxImageBytes && quality >= 40)
+    if (encoded.size > MaxImageBytes) error("Das Bild konnte nicht auf 288 KiB verkleinert werden.")
+    return Base64.getEncoder().encodeToString(encoded)
+}
+
+private fun JsonReader.readString(): String {
+    require(peek() == JsonToken.STRING) { "Ein Textwert fehlt." }
+    return nextString()
+}
+
+internal fun readThemeDocument(input: InputStream): KidTheme {
+    val json = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(input.readLimited(MaxThemeBytes))).toString()
+    JsonReader(json.reader()).use { reader ->
+        val seen = mutableSetOf<String>()
+        reader.beginObject()
+        while (reader.hasNext()) {
+            val key = reader.nextName()
+            require(seen.add(key)) { "Doppeltes Feld: $key" }
+            when (key) {
+                "format", "name", "background", "sleepBackground", "backgroundImageBase64", "sleepBackgroundImageBase64" -> reader.readString()
+                "version" -> {
+                    require(reader.peek() == JsonToken.NUMBER && reader.nextString() == "1") { "Nicht unterstützte Theme-Version." }
+                }
+                "buttons" -> {
+                    val buttons = mutableSetOf<String>()
+                    reader.beginObject()
+                    while (reader.hasNext()) {
+                        val button = reader.nextName()
+                        require(button in buttonKeys && buttons.add(button)) { "Unbekannte oder doppelte Taste." }
+                        reader.readString()
+                    }
+                    reader.endObject()
+                    require(buttons.size == buttonKeys.size) { "Tastenfarben fehlen." }
+                }
+                else -> error("Unbekanntes Theme-Feld: $key")
+            }
+        }
+        reader.endObject()
+        require(reader.peek() == JsonToken.END_DOCUMENT) { "Unerwartete Daten nach dem Theme." }
+    }
+    val theme = ThemeCodec.parse(json).getOrThrow()
+    theme.backgroundImageBase64?.let { decodeThemeBitmap(Base64.getDecoder().decode(it)).recycle() }
+    theme.sleepBackgroundImageBase64?.let { decodeThemeBitmap(Base64.getDecoder().decode(it)).recycle() }
+    return theme
+}
+
+internal fun themeIconColor(background: Color): Color = if (background.luminance() >= .179f) Color.Black else Color.White
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun KidThemeEditor(active: KidTheme?, onApply: (KidTheme?) -> Unit, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var draft by remember { mutableStateOf(active ?: ThemeCodec.parse(ThemeCodec.PRINCESS_JSON).getOrThrow()) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val colors = listOf(draft.play, draft.pause, draft.volumeUp, draft.volumeDown, draft.previous, draft.rewind, draft.forward, draft.next)
+    val valid = draft.name.isNotBlank() && colors.all(rgb::matches) &&
+        (draft.backgroundMode != "color" || rgb.matches(draft.background)) &&
+        (draft.sleepBackgroundMode != "color" || rgb.matches(draft.sleepBackground)) &&
+        (draft.backgroundMode != "image" || draft.backgroundImageBase64 != null) &&
+        (draft.sleepBackgroundMode != "image" || draft.sleepBackgroundImageBase64 != null)
+    val backgroundBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, draft.backgroundImageBase64) {
+        value = null
+        val image = draft.backgroundImageBase64 ?: return@produceState
+        value = withContext(Dispatchers.IO) {
+            runCatching { decodeThemeBitmap(Base64.getDecoder().decode(image)).asImageBitmap() }.getOrNull()
+        }
+    }
+    val sleepBitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, draft.sleepBackgroundImageBase64) {
+        value = null
+        val image = draft.sleepBackgroundImageBase64 ?: return@produceState
+        value = withContext(Dispatchers.IO) {
+            runCatching { decodeThemeBitmap(Base64.getDecoder().decode(image)).asImageBitmap() }.getOrNull()
+        }
+    }
+    fun work(block: suspend () -> Unit) {
+        busy = true
+        message = null
+        scope.launch {
+            try { block() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) {
+                message = "Datei konnte nicht verarbeitet werden: ${error.message ?: error::class.simpleName}. Das aktive Design bleibt unverändert."
+            }
+            finally { busy = false }
+        }
+    }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) work {
+            draft = withContext(Dispatchers.IO) { checkNotNull(context.contentResolver.openInputStream(uri)).use(::readThemeDocument) }
+            message = "Import geprüft. Mit „Anwenden“ wird das Design aktiviert."
+        }
+    }
+    val backgroundImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) work {
+            val image = withContext(Dispatchers.IO) {
+                val bytes = checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readLimited(MaxSourceImageBytes) }
+                prepareImage(bytes)
+            }
+            draft = draft.copy(backgroundImageBase64 = image, backgroundMode = "image")
+        }
+    }
+    val sleepImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) work {
+            val image = withContext(Dispatchers.IO) {
+                val bytes = checkNotNull(context.contentResolver.openInputStream(uri)).use { it.readLimited(MaxSourceImageBytes) }
+                prepareImage(bytes)
+            }
+            draft = draft.copy(sleepBackgroundImageBase64 = image, sleepBackgroundMode = "image")
+        }
+    }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null && valid) work {
+            val json = ThemeCodec.serialize(draft.copy(name = draft.name.trim()))
+            withContext(Dispatchers.IO) {
+                checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).use { it.write(json.toByteArray(Charsets.UTF_8)) }
+            }
+            message = "Design exportiert."
+        }
+    }
+    Dialog(onDismissRequest = { if (!busy) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxWidth(.94f).widthIn(max = 560.dp).fillMaxHeight(.92f), shape = RoundedCornerShape(20.dp)) {
+            Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Kinderplayer-Design", style = MaterialTheme.typography.titleLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = !busy, onClick = { draft = ThemeCodec.parse(ThemeCodec.PRINCESS_JSON).getOrThrow(); message = null }) { Text("Prinzessin") }
+                    OutlinedButton(enabled = !busy, onClick = { draft = ThemeCodec.parse(ThemeCodec.OCEAN_JSON).getOrThrow(); message = null }) { Text("Ozean") }
+                }
+                Text("Vorschau Kinderplayer", style = MaterialTheme.typography.titleMedium)
+                Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(12.dp)).background(previewBackground(draft.backgroundMode, draft.background))) {
+                    backgroundBitmap?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
+                    FlowRow(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        colors.forEachIndexed { index, value ->
+                            val color = previewColor(value)
+                            Text(symbols[index], Modifier.background(color, RoundedCornerShape(24.dp)).padding(10.dp), color = themeIconColor(color))
+                        }
+                    }
+                }
+                Text("Vorschau Schlaf", style = MaterialTheme.typography.titleMedium)
+                Box(Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(12.dp)).background(previewBackground(draft.sleepBackgroundMode, draft.sleepBackground))) {
+                    sleepBitmap?.let { Image(it, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop) }
+                    Text("Schlafenszeit …", Modifier.align(Alignment.Center), color = themeIconColor(previewColor(draft.sleepBackground)))
+                }
+                OutlinedTextField(draft.name, { draft = draft.copy(name = it.take(40)) }, Modifier.fillMaxWidth(), enabled = !busy, singleLine = true, label = { Text("Designname") })
+                ThemeColorField("Hintergrund", draft.background, busy) { draft = draft.copy(background = it) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = !busy, onClick = { backgroundImagePicker.launch(arrayOf("image/png", "image/jpeg")) }) { Text("Kinderplayer-Bild wählen") }
+                    if (draft.backgroundImageBase64 != null) TextButton(enabled = !busy, onClick = { draft = draft.copy(backgroundImageBase64 = null, backgroundMode = "color") }) { Text("Bild entfernen") }
+                }
+                ThemeColorField("Schlaf-Hintergrund", draft.sleepBackground, busy) { draft = draft.copy(sleepBackground = it) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = !busy, onClick = { sleepImagePicker.launch(arrayOf("image/png", "image/jpeg")) }) { Text("Schlaf-Bild wählen") }
+                    if (draft.sleepBackgroundImageBase64 != null) TextButton(enabled = !busy, onClick = { draft = draft.copy(sleepBackgroundImageBase64 = null, sleepBackgroundMode = "color") }) { Text("Bild entfernen") }
+                }
+                colors.forEachIndexed { index, value ->
+                    ThemeColorField(labels[index], value, busy) { hex ->
+                        draft = when (index) {
+                            0 -> draft.copy(play = hex)
+                            1 -> draft.copy(pause = hex)
+                            2 -> draft.copy(volumeUp = hex)
+                            3 -> draft.copy(volumeDown = hex)
+                            4 -> draft.copy(previous = hex)
+                            5 -> draft.copy(rewind = hex)
+                            6 -> draft.copy(forward = hex)
+                            else -> draft.copy(next = hex)
+                        }
+                    }
+                }
+                Text("Bilder: PNG oder JPEG, bis 288 KiB und 1600 × 1600 Pixel.")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = !busy, onClick = { open.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) }) { Text("Importieren") }
+                    OutlinedButton(enabled = valid && !busy, onClick = { save.launch("klangkiste-theme.json") }) { Text("Entwurf exportieren") }
+                }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                message?.let { Text(it) }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(enabled = valid && !busy, onClick = { onApply(draft.copy(name = draft.name.trim())); onDismiss() }) { Text("Anwenden") }
+                    TextButton(enabled = !busy, onClick = { onApply(null); onDismiss() }) { Text("Standard wiederherstellen") }
+                    TextButton(enabled = !busy, onClick = onDismiss) { Text("Abbrechen") }
+                }
+            }
+        }
+    }
+}
+
+private fun previewBackground(mode: String, hex: String): Color = if (mode == "color") previewColor(hex) else Color.LightGray
+
+private fun previewColor(value: String): Color = if (rgb.matches(value)) themeColor(value) else Color.LightGray
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ThemeColorField(label: String, value: String, busy: Boolean, onChange: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+
+    Column {
+        OutlinedButton(
+            onClick = { open = true },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
+                Modifier
+                    .size(20.dp)
+                    .background(previewColor(value), RoundedCornerShape(4.dp))
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(label)
+        }
+
+        if (open) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                palette.forEach { color ->
+                    Box(
+                        Modifier
+                            .size(32.dp)
+                            .background(themeColor(color), RoundedCornerShape(6.dp))
+                            .clickable {
+                                onChange(color)
+                                open = false
+                            }
+                    )
+                }
+            }
+        }
+    }
+}
+
+===== app/src/main/java/de/basecore/klangkiste2/ui/PlayerScreen.kt =====
+package de.basecore.klangkiste2.ui
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.BitmapFactory
+import android.graphics.Color as AndroidColor
+import android.net.Uri
+import android.os.BatteryManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import de.basecore.klangkiste2.KlangKisteViewModel
+import de.basecore.klangkiste2.R
+import de.basecore.klangkiste2.core.DailyListeningLedger
+import de.basecore.klangkiste2.core.ThemeCodec
+import de.basecore.klangkiste2.data.AppSettingsEntity
+import de.basecore.klangkiste2.data.TrackWithAudio
+import java.time.ZonedDateTime
+import java.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+private val Navy = Color(0xFF2C3E50)
+private val Green = Color(0xFF2ECC71)
+private val Blue = Color(0xFF3498DB)
+private val Gray = Color(0xFFDFE4EA)
+private val Red = Color(0xFFFF4757)
+
+internal fun themeColor(hex: String): Color = Color(AndroidColor.parseColor(hex))
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun PlayerScreen(vm: KlangKisteViewModel, active: TrackWithAudio?, settings: AppSettingsEntity, childMode: Boolean, onOpenLibrary: () -> Unit) {
+    val playing by vm.isPlaying.collectAsState()
+    val pos by vm.positionMs.collectAsState()
+    val duration by vm.durationMs.collectAsState()
+    val volume by vm.volume.collectAsState()
+    val sleepSeconds by vm.sleepSeconds.collectAsState()
+    val dailySeconds = if (childMode) remainingListeningSeconds() else null
+    val notice = if (childMode) rememberChildListeningNotice(playing, volume) else null
+    val preferences = rememberKidsLibraryPreferences()
+    val showDice = childMode && preferences.randomEnabled
+    val showBattery = childMode && settings.showBatteryStatus
+    val showWifi = childMode && settings.showWifiStatus
+    val batteryLevel by produceBatteryLevel(showBattery)
+    val wifiConnected by produceWifiConnected(showWifi)
+    val title = active?.track?.title ?: "Bereit zum Spielen!"
+    val bg = remember(settings.backgroundColor) { runCatching { Color(AndroidColor.parseColor(settings.backgroundColor)) }.getOrDefault(Navy) }
+    val theme = remember(settings.themeJson) {
+        settings.themeJson.takeIf { it.isNotBlank() }?.let { json ->
+            runCatching { ThemeCodec.parse(json).getOrNull() }.getOrNull()
+        }
+    }
+    val themeImage = theme?.backgroundImageBase64
+    val coverShape = RoundedCornerShape(20.dp)
+    val volumeLevel = volume.coerceIn(0f, 1f)
+    val volumeColor = when {
+        volumeLevel >= .849f -> Red
+        volumeLevel >= .549f -> Color(0xFFF1C40F)
+        else -> Green
+    }
+    val colorful = childMode && settings.colorfulControls
+    Box(Modifier.fillMaxSize().background(
+        when {
+            childMode && theme?.backgroundMode == "color" -> themeColor(theme.background)
+            childMode && theme == null && settings.backgroundMode == "color" -> bg
+            else -> Navy
+        }
+    )) {
+        if (childMode && theme?.backgroundMode == "image") {
+            if (themeImage != null) {
+                ThemeBackgroundImage(themeImage)
+            } else {
+                Image(painterResource(R.drawable.kids_background), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
+        } else if (childMode && theme == null && settings.backgroundMode != "color") {
+            val uri = settings.backgroundUri
+            if (settings.backgroundMode == "image" && !uri.isNullOrBlank()) FullBackground(uri)
+            else Image(painterResource(R.drawable.kids_background), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+        BoxWithConstraints(Modifier.fillMaxSize().then(if (childMode) Modifier.windowInsetsPadding(WindowInsets.displayCutout) else Modifier)) {
+            val minContentHeight = if (childMode) maxHeight else 0.dp
+            val availableWidth = (maxWidth - 24.dp).coerceAtLeast(0.dp)
+            val coverSize = if (childMode) minOf(290.dp, availableWidth * .53f, maxHeight * .29f)
+                else minOf(280.dp, availableWidth * .52f, maxHeight * .42f)
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = minContentHeight)
+                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = if (childMode) 22.dp else 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if ((childMode && settings.libraryEnabled) || showDice || sleepSeconds > 0 || dailySeconds != null || showBattery || showWifi) {
+                        if (childMode) {
+                            Row(Modifier.fillMaxWidth().padding(end = 60.dp).heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (settings.libraryEnabled) RoundControl(Icons.Default.LibraryMusic, "Bibliothek", 48.dp, Color.White.copy(alpha = .85f), Navy, onOpenLibrary)
+                                    if (showDice) DicePlayerControl(vm, settings.maxAge)
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                                    if (sleepSeconds > 0) TimerBadge(sleepSeconds.toLong(), Icons.Default.Bedtime, Color(0xFFF1C40F))
+                                    dailySeconds?.let { TimerBadge(it, Icons.Default.Timer, Color(0xFF74B9FF)) }
+                                    if (showBattery) StatusBadge(Icons.Default.BatteryFull, "Akku: ${batteryLevel ?: "unbekannt"} Prozent", if ((batteryLevel ?: 100) <= 20) Color(0xFFFF4757) else Color(0xFF55D993))
+                                    if (showWifi) StatusBadge(if (wifiConnected == true) Icons.Default.Wifi else Icons.Default.WifiOff, if (wifiConnected == true) "WLAN verbunden" else "Kein WLAN verbunden", if (wifiConnected == true) Color(0xFF55D993) else Color(0xFFFFAD5A))
+                                }
+                            }
+                        } else {
+                            Row(Modifier.fillMaxWidth().padding(end = 60.dp).heightIn(min = 48.dp)) {
+                                if (sleepSeconds > 0) TimerBadge(sleepSeconds.toLong(), Icons.Default.Bedtime, Color(0xFFF1C40F))
+                            }
+                        }
+                    } else if (childMode) Spacer(Modifier.height(52.dp))
+                    Text(title, Modifier.fillMaxWidth().background(Color.White.copy(alpha = .8f), RoundedCornerShape(15.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
+                        color = Navy, fontWeight = FontWeight.ExtraBold, fontSize = if (childMode) 27.sp else 22.sp,
+                        textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    active?.track?.let { track ->
+                        val meta = listOfNotNull(track.genre, track.ageRecommendation?.let { "Ab $it J." }, track.runtimeMinutes?.let { "$it min" }).filter { it.isNotBlank() }.joinToString(" · ")
+                        if (meta.isNotBlank()) Text(meta, Modifier.background(Color.White.copy(alpha = .8f), CircleShape).padding(horizontal = 9.dp, vertical = 2.dp), color = Navy, fontSize = 12.sp, textAlign = TextAlign.Center)
+                    }
+                    Box(Modifier.size(coverSize).shadow(8.dp, coverShape).clip(coverShape).background(Gray).border(3.dp, Color.White, coverShape)) {
+                        CoverArt(active?.track?.coverUri, Modifier.fillMaxSize(), title)
+                    }
+                    notice?.message?.let { message ->
+                        Text(message, Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(15.dp)).padding(10.dp),
+                            color = Navy, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, fontSize = 18.sp)
+                    }
+                    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 5.dp), contentAlignment = Alignment.Center) {
+                        val playSize = (maxWidth * .29f).coerceIn(60.dp, 100.dp)
+                        val sideSize = (maxWidth * .19f).coerceIn(48.dp, 70.dp)
+                        val playHex = theme?.let { if (playing) it.pause else it.play }
+                        val downHex = theme?.volumeDown
+                        val upHex = theme?.volumeUp
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            RoundControl(Icons.Default.Remove, "Leiser", sideSize,
+                                downHex?.let(::themeColor) ?: if (colorful) Color(0xFFF1C40F) else Gray,
+                                downHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: Navy) { vm.adjustVolume(-.1f) }
+                            RoundControl(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "Pause" else "Wiedergabe", playSize,
+                                playHex?.let(::themeColor) ?: if (childMode) Red else Green,
+                                playHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: Color.White) {
+                                if (!playing) notice?.onPlayAttempt(volume)
+                                vm.togglePlay()
+                            }
+                            RoundControl(Icons.Default.Add, "Lauter", sideSize,
+                                upHex?.let(::themeColor) ?: if (colorful) Red else Gray,
+                                upHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: Navy) { vm.adjustVolume(.1f) }
+                        }
+                    }
+                    LinearProgressIndicator(progress = { volumeLevel }, modifier = Modifier.fillMaxWidth(.84f).height(16.dp).clip(CircleShape)
+                        .semantics { contentDescription = "Lautstärke" }, color = volumeColor, trackColor = Color.White.copy(alpha = .78f))
+                    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
+                        val size = minOf((maxWidth * .19f).coerceIn(48.dp, 68.dp), (maxWidth - 24.dp).coerceAtLeast(0.dp) / 4)
+                        val iconColor = if (colorful) Color.White else Navy
+                        val previousHex = theme?.previous
+                        val rewindHex = theme?.rewind
+                        val forwardHex = theme?.forward
+                        val nextHex = theme?.next
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            RoundControl(Icons.Default.SkipPrevious, "Hörspiel von vorn", size,
+                                previousHex?.let(::themeColor) ?: if (colorful) Color(0xFF1D719F) else Gray,
+                                previousHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: iconColor, vm::restartPlaylist)
+                            RoundControl(Icons.Default.FastRewind, "30 Sekunden zurück", size,
+                                rewindHex?.let(::themeColor) ?: if (colorful) Color(0xFFB74E3A) else Gray,
+                                rewindHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: iconColor, vm::skipBack)
+                            RoundControl(Icons.Default.FastForward, "30 Sekunden vor", size,
+                                forwardHex?.let(::themeColor) ?: if (colorful) Color(0xFF834BA4) else Gray,
+                                forwardHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: iconColor, vm::skipForward)
+                            RoundControl(Icons.Default.SkipNext, "Nächstes Kapitel oder nächste Datei", size,
+                                nextHex?.let(::themeColor) ?: if (colorful) Color(0xFF007E83) else Gray,
+                                nextHex?.let { themeColor(ThemeCodec.foregroundFor(it)) } ?: iconColor, vm::nextFileOrCue)
+                        }
+                    }
+                }
+                Column(Modifier.fillMaxWidth(.9f).padding(top = 18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.fillMaxWidth().background(Color.White.copy(alpha = .85f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (childMode && duration > 0) "−${formatTime((duration - pos).coerceAtLeast(0L))}" else "${formatTime(pos)} / ${formatTime(duration)}", color = Navy, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                        Slider(value = pos.coerceIn(0L, duration.coerceAtLeast(0L)).toFloat(), onValueChange = { vm.seekTo(it.toLong()) }, enabled = duration > 0,
+                            modifier = Modifier.semantics { contentDescription = "Wiedergabeposition" }, valueRange = 0f..duration.coerceAtLeast(1L).toFloat(), colors = SliderDefaults.colors(thumbColor = Blue, activeTrackColor = Blue))
+                    }
+                    if (!childMode) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(onClick = onOpenLibrary) { Text("Bibliothek") }
+                        Button(onClick = { vm.speakTitle(active?.track?.title ?: "KlangKiste") }) { Text("Titel ansagen") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeBackgroundImage(base64: String) {
+    val image by produceState(initialValue = null as androidx.compose.ui.graphics.ImageBitmap?, key1 = base64) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = Base64.getDecoder().decode(base64)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    val bitmap = image
+    if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+}
+
+@Composable
+private fun DicePlayerControl(vm: KlangKisteViewModel, maxAge: Int) {
+    val tracks by vm.tracks.collectAsState()
+    val hasCandidate = remember(tracks, maxAge) { tracks.any { it.isKidsRandomCandidate(maxAge) } }
+    RandomStoryButton(enabled = hasCandidate) {
+        val currentId = vm.currentTrackId.value
+        val allowedAge = vm.settings.value.maxAge
+        val candidates = vm.tracks.value.filter { it.isKidsRandomCandidate(allowedAge) }
+        val alternatives = candidates.filterNot { it.track.id == currentId }
+        alternatives.ifEmpty { candidates }.randomOrNull()?.let(vm::playTrack)
+    }
+}
+
+@Composable
+private fun remainingListeningSeconds(): Long? {
+    val context = LocalContext.current
+    val rules = remember(context) { context.getSharedPreferences("parental_rules", Context.MODE_PRIVATE) }
+    val ledger = remember(context) { DailyListeningLedger(context.getSharedPreferences("parental_listening", Context.MODE_PRIVATE)) }
+    val remaining by produceState<Long?>(null, rules, ledger) {
+        while (true) {
+            val now = ZonedDateTime.now()
+            val limit = rules.getInt("limit_${now.dayOfWeek.value}", 0)
+            value = if (limit <= 0) null else {
+                val left = (limit * 60_000L - ledger.listenedMs(now)).coerceAtLeast(0)
+                (left + 999L) / 1000L
+            }
+            delay(250)
+        }
+    }
+    return remaining
+}
+
+@Composable
+private fun TimerBadge(seconds: Long, icon: ImageVector, tint: Color) {
+    Row(Modifier.background(Navy.copy(alpha = .92f), RoundedCornerShape(18.dp)).padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        Text(formatTime(seconds * 1000L), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun StatusBadge(icon: ImageVector, description: String, tint: Color) {
+    Row(Modifier.background(Navy.copy(alpha = .92f), RoundedCornerShape(18.dp)).padding(8.dp).semantics { contentDescription = description },
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun RoundControl(image: ImageVector, description: String, size: androidx.compose.ui.unit.Dp, background: Color, foreground: Color, onClick: () -> Unit) {
+    FilledIconButton(onClick = onClick, modifier = Modifier.size(size).shadow(4.dp, CircleShape), shape = CircleShape,
+        colors = IconButtonDefaults.filledIconButtonColors(containerColor = background, contentColor = foreground)) {
+        Icon(image, contentDescription = description, modifier = Modifier.size(size * .52f))
+    }
+}
+
+@Composable
+private fun FullBackground(uri: String) {
+    val context = LocalContext.current
+    val image by produceState(initialValue = null as androidx.compose.ui.graphics.ImageBitmap?, key1 = uri) {
+        value = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openInputStream(Uri.parse(uri))?.use { BitmapFactory.decodeStream(it)?.asImageBitmap() } }.getOrNull() }
+    }
+    val bitmap = image
+    if (bitmap != null) Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    else Image(painterResource(R.drawable.kids_background), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+}
+
+@Composable
+private fun produceBatteryLevel(enabled: Boolean): State<Int?> {
+    val context = LocalContext.current
+    return produceState(initialValue = null, enabled) {
+        if (!enabled) {
+            value = null
+            return@produceState
+        }
+        val manager = context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
+        value = manager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 1..100 }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+                if (level >= 0 && scale > 0) value = ((level * 100) / scale)
+            }
+        }
+        ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        awaitDispose { context.unregisterReceiver(receiver) }
+    }
+}
+
+@Composable
+private fun produceWifiConnected(enabled: Boolean): State<Boolean?> {
+    val context = LocalContext.current
+    return produceState(initialValue = null, enabled) {
+        if (!enabled) {
+            value = null
+            return@produceState
+        }
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        fun isConnected(): Boolean {
+            val network = manager.activeNetwork
+            val capabilities = network?.let { manager.getNetworkCapabilities(it) }
+            return capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&
+                capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        }
+        value = isConnected()
+        while (true) {
+            delay(5000)
+            value = isConnected()
+        }
+    }
+}
+
+@Composable
+fun SleepOverlay(blackout: Boolean, settings: AppSettingsEntity, onExit: () -> Unit) {
+    val theme = remember(settings.themeJson) {
+        settings.themeJson.takeIf { it.isNotBlank() }?.let { json ->
+            runCatching { ThemeCodec.parse(json).getOrNull() }.getOrNull()
+        }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        if (!blackout) {
+            val transition = rememberInfiniteTransition(label = "sleep")
+            val scale by transition.animateFloat(1f, 1.04f, infiniteRepeatable(tween(3000), RepeatMode.Reverse), label = "pulse")
+            val textColor = if (theme?.sleepBackgroundMode == "color") {
+                themeColor(ThemeCodec.foregroundFor(theme.sleepBackground))
+            } else {
+                Color.White
+            }
+            if (theme != null && theme.sleepBackgroundMode == "color") {
+                Box(Modifier.fillMaxSize().background(themeColor(theme.sleepBackground)))
+            } else if (theme != null && theme.sleepBackgroundMode == "image") {
+                if (theme.sleepBackgroundImageBase64 != null) {
+                    ThemeBackgroundImage(theme.sleepBackgroundImageBase64)
+                } else {
+                    Image(painterResource(R.drawable.background_sleep), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
+            } else {
+                Image(painterResource(R.drawable.background_sleep), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                Image(painterResource(R.drawable.note_sleeping_small), "Schlafende Note", Modifier.size(150.dp).graphicsLayer(scaleX = scale, scaleY = scale), contentScale = ContentScale.Fit)
+                Spacer(Modifier.height(16.dp))
+                Text("Schlafenszeit …", color = textColor.copy(alpha = .75f), fontSize = 20.sp)
+            }
+        }
+    }
+}
+
+private fun formatTime(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return "%d:%02d".format(s / 60, s % 60)
+}
+
+===== app/src/main/java/de/basecore/klangkiste2/ui/KlangKisteApp.kt =====
+package de.basecore.klangkiste2.ui
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.SystemClock
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import de.basecore.klangkiste2.KlangKisteViewModel
+
+private enum class ParentPage { ADMIN, SETTINGS, STATS }
+internal enum class DisplayMode(val label: String) {
+    SYSTEM("Android-Timeout"), PLAYBACK("Bei Wiedergabe"), ALWAYS("Immer an")
+}
+private val ParentBackground = Color(0xFF2D3436)
+private val ParentGreen = Color(0xFF2ECC71)
+private val ParentBlue = Color(0xFF74B9FF)
+private val ParentColors = darkColorScheme(primary = ParentBlue, onPrimary = ParentBackground,
+    background = ParentBackground, onBackground = Color.White, surface = ParentBackground,
+    onSurface = Color.White, surfaceVariant = Color(0xFF42494C), onSurfaceVariant = Color(0xFFDFE6E9))
+
+@Composable
+fun KlangKisteApp(viewModel: KlangKisteViewModel, onPinApp: () -> Unit) {
+    val context = LocalContext.current
+    val access = remember(context) { ParentAccess(context.applicationContext) }
+    val tracks by viewModel.tracks.collectAsState()
+    val settings by viewModel.settings.collectAsState()
+    val modelChild by viewModel.isChildMode.collectAsState()
+    val child = modelChild || access.childLocked
+    val childLibrary by viewModel.childLibraryOpen.collectAsState()
+    val playing by viewModel.isPlaying.collectAsState()
+    val sleep by viewModel.sleeping.collectAsState()
+    val blackout by viewModel.blackout.collectAsState()
+    val faceDown by viewModel.faceDown.collectAsState()
+    val message by viewModel.message.collectAsState()
+    val errorReport by viewModel.errorReport.collectAsState()
+    val pendingCrash by viewModel.pendingCrashReport.collectAsState()
+    val currentId by viewModel.currentTrackId.collectAsState()
+    val active = tracks.firstOrNull { it.track.id == currentId }
+    val snack = remember { SnackbarHostState() }
+    var pageName by rememberSaveable { mutableStateOf(ParentPage.ADMIN.name) }
+    var showHint by rememberSaveable { mutableStateOf(false) }
+    var showPin by remember { mutableStateOf(false) }
+    val page = ParentPage.entries.firstOrNull { it.name == pageName } ?: ParentPage.ADMIN
+    val immersive = child || sleep
+    val prefs = remember(context) { context.getSharedPreferences("display_settings", Context.MODE_PRIVATE) }
+    var storedMode by remember(prefs) {
+        mutableStateOf(DisplayMode.entries.firstOrNull { it.name == prefs.getString("mode", null) })
+    }
+    val mode = storedMode ?: if (settings.keepScreenOn) DisplayMode.PLAYBACK else DisplayMode.SYSTEM
+    val window = context.findActivity()?.window
+    val keepAwake = mode == DisplayMode.ALWAYS || (mode == DisplayMode.PLAYBACK && child && playing)
+
+    fun dismissHint() {
+        if (showHint) access.markHintSeen()
+        showHint = false
+    }
+    fun openParent() {
+        if (!access.leaveChild()) {
+            viewModel.showMessage("Der Elternzugang konnte nicht gespeichert werden.")
+            return
+        }
+        showPin = false
+        pageName = ParentPage.ADMIN.name
+        if (viewModel.sleeping.value) viewModel.dismissSleepView() else viewModel.setChildMode(false)
+        if (viewModel.errorReport.value != null || viewModel.pendingCrashReport.value != null) {
+            viewModel.openErrorReport()
+        }
+    }
+    val requestParent by rememberUpdatedState<() -> Unit>({
+        dismissHint()
+        if (access.enabled) showPin = true else openParent()
+    })
+
+    LaunchedEffect(modelChild, access.childLocked) {
+        if (modelChild) access.enterChild()
+        else if (access.childLocked) viewModel.setChildMode(true)
+    }
+    DisposableEffect(window, keepAwake) {
+        if (keepAwake) window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+    LaunchedEffect(message) {
+        if (message.isNotBlank()) { snack.showSnackbar(message); viewModel.clearMessage() }
+    }
+    LaunchedEffect(window, immersive) {
+        val activeWindow = window ?: return@LaunchedEffect
+        val controller = WindowInsetsControllerCompat(activeWindow, activeWindow.decorView)
+        WindowCompat.setDecorFitsSystemWindows(activeWindow, !immersive)
+        if (immersive) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else controller.show(WindowInsetsCompat.Type.systemBars())
+    }
+    BackHandler(enabled = immersive || page != ParentPage.ADMIN) {
+        if (!immersive) pageName = ParentPage.ADMIN.name
+    }
+    Box(Modifier.fillMaxSize().background(ParentBackground)) {
+        when {
+            sleep -> SleepOverlay(blackout, settings) { requestParent() }
+            child && childLibrary -> LibraryScreen(viewModel, tracks, settings, true) { viewModel.openChildLibrary(false) }
+            child -> PlayerScreen(viewModel, active, settings, true) { viewModel.openChildLibrary(true) }
+            else -> MaterialTheme(colorScheme = ParentColors) {
+                Scaffold(containerColor = ParentBackground, snackbarHost = { SnackbarHost(snack) }) { padding ->
+                    Column(Modifier.fillMaxSize().padding(padding)) {
+                        if (page == ParentPage.ADMIN) {
+                            Button(onClick = {
+                                if (access.enterChild()) {
+                                    showHint = !access.hintSeen
+                                    viewModel.setChildMode(true)
+                                } else viewModel.showMessage("Der Kindermodus konnte nicht gespeichert werden.")
+                            }, modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 16.dp, end = 16.dp).heightIn(min = 56.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = ParentGreen, contentColor = ParentBackground)) {
+                                Text("Zum Kindermodus", fontWeight = FontWeight.Bold)
+                            }
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 10.dp)) {
+                                TextButton(onClick = { pageName = ParentPage.SETTINGS.name }) { Text("Einstellungen") }
+                                TextButton(onClick = { pageName = ParentPage.STATS.name }) { Text("Statistik") }
+                                TextButton(onClick = { viewModel.openErrorReport() }) { Text("Fehler melden") }
+                            }
+                        } else TextButton(onClick = { pageName = ParentPage.ADMIN.name }, modifier = Modifier.padding(start = 8.dp)) {
+                            Text("Zurück zum Elternbereich")
+                        }
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            when (page) {
+                                ParentPage.ADMIN -> AdminScreen(viewModel, tracks, onPinApp)
+                                ParentPage.SETTINGS -> SettingsScreen(viewModel, settings, onPinApp, mode, access) {
+                                    storedMode = it
+                                    prefs.edit().putString("mode", it.name).apply()
+                                }
+                                ParentPage.STATS -> StatsScreen(viewModel, tracks)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (child && faceDown) Box(Modifier.fillMaxSize().background(Color.Black))
+        if (immersive) {
+            Box(Modifier.align(Alignment.TopEnd).size(64.dp).pointerInput(child, sleep) {
+                var taps = 0
+                var lastTap = 0L
+                detectTapGestures {
+                    val now = SystemClock.elapsedRealtime()
+                    taps = if (now - lastTap <= 2000L) taps + 1 else 1
+                    lastTap = now
+                    if (taps >= 5) {
+                        taps = 0
+                        requestParent()
+                    }
+                }
+            })
+        }
+        if (showHint && child && !sleep && !faceDown) MaterialTheme(colorScheme = ParentColors) {
+            ParentExitHint(access.enabled, ::dismissHint)
+        }
+        if (showPin && immersive) MaterialTheme(colorScheme = ParentColors) {
+            ParentPinDialog(access, onDismiss = { showPin = false }) { pin ->
+                val error = access.verify(pin)
+                if (error == null) {
+                    openParent()
+                    if (showPin) "Der Elternzugang konnte nicht gespeichert werden." else null
+                } else error
+            }
+        }
+        val activeNotice = pendingCrash ?: errorReport
+        if (child) {
+            activeNotice?.let { notice ->
+                ChildErrorNotice(notice)
+            }
+        } else {
+            pendingCrash?.let { crash ->
+                ErrorReportDialog(crash, appVersion = "2.0.0", onDismiss = { viewModel.clearPendingCrashReport() })
+            }
+            errorReport?.let { report ->
+                ErrorReportDialog(report, appVersion = "2.0.0", onDismiss = { viewModel.clearErrorReport() })
+            }
+        }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> if (baseContext === this) null else baseContext.findActivity()
+    else -> null
+}
+
+===== app/src/main/java/de/basecore/klangkiste2/ui/KidsLibraryFeatures.kt =====
+package de.basecore.klangkiste2.ui
+
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import de.basecore.klangkiste2.data.TrackWithAudio
+import java.util.Locale
+
+internal class KidsLibraryPreferences(private val preferences: SharedPreferences) {
+    private val randomEnabledState = mutableStateOf(preferences.getBoolean("random_enabled", false))
+    val randomEnabled: Boolean get() = randomEnabledState.value
+    private val covers = mutableStateMapOf<String, String>().apply {
+        preferences.all.forEach { (key, value) ->
+            if (key.startsWith("cover:") && value is String) put(key.removePrefix("cover:"), value)
+        }
+    }
+
+    fun setRandomEnabled(value: Boolean) {
+        randomEnabledState.value = value
+        preferences.edit().putBoolean("random_enabled", value).apply()
+    }
+
+    fun cover(key: String): String? = covers[key]
+
+    fun setCover(key: String, uri: String?) {
+        val editor = preferences.edit()
+        if (uri == null) {
+            covers.remove(key)
+            editor.remove("cover:$key")
+        } else {
+            covers[key] = uri
+            editor.putString("cover:$key", uri)
+        }
+        editor.apply()
+    }
+}
+
+@Composable
+internal fun rememberKidsLibraryPreferences(): KidsLibraryPreferences {
+    val context = LocalContext.current.applicationContext
+    return remember(context) {
+        KidsLibraryPreferences(context.getSharedPreferences("kids_library", Context.MODE_PRIVATE))
+    }
+}
+
+internal fun TrackWithAudio.isKidsRandomCandidate(maxAge: Int): Boolean =
+    !track.hiddenInLibrary && audioParts.isNotEmpty() && (track.ageRecommendation?.let { it <= maxAge } ?: true)
+
+internal data class KidsArea(val key: String, val label: String, val count: Int, val previewCovers: List<String>) {
+    val fallbackCover: String? get() = previewCovers.firstOrNull()
+}
+
+internal fun kidsAreas(tracks: List<TrackWithAudio>): List<KidsArea> {
+    val entries = tracks.sortedBy { it.track.title.lowercase(Locale.ROOT) }
+        .flatMap { item -> item.track.libraryAreas().map { label -> label to item.track.coverUri } }
+    return entries.groupBy { (label, _) -> label.lowercase(Locale.ROOT) }
+        .map { (key, rows) ->
+            val covers = rows.asSequence().mapNotNull { it.second?.takeIf(String::isNotBlank) }.distinct().take(4).toList()
+            KidsArea(key, rows.first().first, rows.size, covers)
+        }
+        .sortedBy { it.key }
+}
+
+@Composable
+internal fun RandomStoryButton(enabled: Boolean, onClick: () -> Unit) {
+    FilledIconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp),
+        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xFFF1C40F), contentColor = Color(0xFF2C3E50))) {
+        Icon(Icons.Default.Casino, contentDescription = "Zufälliges Hörspiel starten", modifier = Modifier.size(26.dp))
+    }
+}
+
+@Composable
+private fun AreaPreviewCell(uri: String?, modifier: Modifier, ink: Color) {
+    if (uri != null) CoverArt(uri, modifier, "Folgen-Cover")
+    else Box(modifier.background(Color(0xFFE8F7F9), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+        Icon(Icons.Default.Folder, null, Modifier.size(26.dp), tint = ink.copy(alpha = .65f))
+    }
+}
+
+@Composable
+private fun AreaCoverPreview(area: KidsArea, customCover: String?, ink: Color) {
+    when {
+        customCover != null -> CoverArt(customCover, Modifier.fillMaxSize(), "Cover für ${area.label}")
+        area.count <= 1 -> AreaPreviewCell(area.fallbackCover, Modifier.fillMaxSize(), ink)
+        area.count == 2 -> Row(Modifier.fillMaxSize().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            repeat(2) { index ->
+                AreaPreviewCell(area.previewCovers.getOrNull(index), Modifier.weight(1f).fillMaxHeight(), ink)
+            }
+        }
+        else -> Column(Modifier.fillMaxSize().padding(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            repeat(2) { row ->
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    repeat(2) { column ->
+                        AreaPreviewCell(area.previewCovers.getOrNull(row * 2 + column), Modifier.weight(1f).fillMaxHeight(), ink)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun KidsAreaTile(area: KidsArea, customCover: String?, onOpen: () -> Unit) {
+    val ink = Color(0xFF2C3E50)
+    Card(onClick = onOpen, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(15.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White, contentColor = ink)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(1f).background(Color(0xFFCEDDE6))) {
+            AreaCoverPreview(area, customCover, ink)
+            Surface(Modifier.align(Alignment.BottomEnd).padding(7.dp), shape = RoundedCornerShape(12.dp), color = ink, contentColor = Color.White) {
+                Row(Modifier.padding(horizontal = 7.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Icon(Icons.Default.Folder, null, Modifier.size(17.dp))
+                    Text(area.count.toString(), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(area.label, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(if (area.count == 1) "1 Hörspiel" else "Sammlung · ${area.count} Hörspiele", style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+internal fun AreaCoverSettings(tracks: List<TrackWithAudio>, preferences: KidsLibraryPreferences) {
+    val context = LocalContext.current
+    val areas = remember(tracks) { kidsAreas(tracks) }
+    var expanded by remember { mutableStateOf(false) }
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var picking by rememberSaveable { mutableStateOf<String?>(null) }
+    var error by rememberSaveable { mutableStateOf(false) }
+    val area = areas.firstOrNull { it.key == selected } ?: areas.firstOrNull()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val key = picking
+        picking = null
+        if (key != null && uri != null) {
+            error = runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }.isFailure
+            if (!error) preferences.setCover(key, uri.toString())
+        }
+    }
+    Text("Cover für Hörbuchbereiche", style = MaterialTheme.typography.titleSmall)
+    if (area == null) {
+        Text("Noch keine Hörbuchbereiche vorhanden. Weise einem Titel zuerst im Elternbereich einen Bereich zu.", style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    Box {
+        OutlinedButton(onClick = { expanded = true }) { Text(area.label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        DropdownMenu(expanded, { expanded = false }) {
+            areas.forEach { candidate -> DropdownMenuItem(text = { Text(candidate.label) }, onClick = {
+                selected = candidate.key
+                expanded = false
+                error = false
+            }) }
+        }
+    }
+    val custom = preferences.cover(area.key)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.size(56.dp)) { AreaCoverPreview(area, custom, Color(0xFF2C3E50)) }
+        OutlinedButton(onClick = { error = false; picking = area.key; picker.launch(arrayOf("image/*")) }) { Text("Übercover wählen") }
+    }
+    if (custom != null) TextButton(onClick = { preferences.setCover(area.key, null); error = false }) { Text("Eigenes Cover entfernen") }
+    if (error) Text("Die Bilddatei konnte nicht dauerhaft verknüpft werden. Wähle sie erneut aus dem Gerätespeicher.", color = MaterialTheme.colorScheme.error)
+}
+
+===== app/src/main/java/de/basecore/klangkiste2/ui/ListeningRules.kt =====
+@file:OptIn(ExperimentalLayoutApi::class)
+
+package de.basecore.klangkiste2.ui
+
+import android.app.TimePickerDialog
+import android.content.Context
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import de.basecore.klangkiste2.core.DailyListeningLedger
+import java.time.LocalTime
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlinx.coroutines.delay
+
+private val dayLabels = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
+private val allDays = (1..7).toSet()
+private val clockFormat = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
+
+internal data class QuietRuleText(val start: String, val end: String, val days: Set<Int>) {
+    fun encode(): String = "$start-$end@${days.sorted().joinToString(",")}"
+
+    companion object {
+        fun decode(value: String): QuietRuleText? {
+            val parts = value.trim().split('@')
+            if (parts.size != 2) return null
+            val times = parts[0].split('-')
+            if (times.size != 2 || !validTimes(times[0], times[1])) return null
+            val days = parts[1].split(',').map { it.toIntOrNull() ?: return null }
+            return if (days.all { it in 1..7 }) QuietRuleText(times[0], times[1], days.toSet()) else null
+        }
+    }
+}
+
+internal fun applyDailyLimit(values: List<Int>, previous: Set<Int>, days: Set<Int>, minutes: Int): ArrayList<Int> {
+    require(values.size == 7 && minutes >= 0 && previous.all { it in allDays })
+    require(days.all { it in allDays && (it in previous || values[it - 1] == 0) })
+    return ArrayList(values.mapIndexed { index, value ->
+        when (index + 1) {
+            in days -> minutes
+            in previous -> 0
+            else -> value
+        }
+    })
+}
+
+private fun asClock(value: String): LocalTime? =
+    runCatching { LocalTime.parse(value) }.getOrNull()?.takeIf { it.format(clockFormat) == value }
+
+private fun validTimes(start: String, end: String): Boolean = asClock(start) != null && asClock(end) != null && start != end
+private fun dayMask(days: Set<Int>) = days.fold(0) { mask, day -> mask or (1 shl day) }
+private fun selectedDays(mask: Int) = allDays.filter { (mask and (1 shl it)) != 0 }.toSet()
+private fun daysLabel(days: Set<Int>) = days.sorted().joinToString(" · ") { dayLabels[it - 1] }
+private fun quietLabel(line: String): String = QuietRuleText.decode(line)?.let { rule ->
+    "${daysLabel(rule.days)}  |  ${rule.start}–${rule.end}"
+} ?: "Gespeicherte Ruhezeit prüfen"
+private fun limitLabel(minutes: Int, days: Set<Int>) = "${daysLabel(days)}  |  $minutes Min. pro Tag"
+
+@Composable
+internal fun ListeningRules() {
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("parental_rules", Context.MODE_PRIVATE) }
+    val ledger = remember(context) { DailyListeningLedger(context.getSharedPreferences("parental_listening", Context.MODE_PRIVATE)) }
+    var now by remember { mutableStateOf(ZonedDateTime.now()) }
+    var revision by remember { mutableIntStateOf(0) }
+    val storedWindow = remember(prefs) { prefs.getString("allowed", "").orEmpty() }
+    var hasWindow by rememberSaveable { mutableStateOf(storedWindow.isNotEmpty()) }
+    var start by rememberSaveable { mutableStateOf(storedWindow.substringBefore('-', "07:00")) }
+    var end by rememberSaveable { mutableStateOf(storedWindow.substringAfter('-', "19:30")) }
+    var quiet by rememberSaveable { mutableStateOf(prefs.getString("quiet", "").orEmpty()) }
+    var fade by rememberSaveable { mutableStateOf(prefs.getInt("fade_seconds", 20).toString()) }
+    var limits by rememberSaveable { mutableStateOf(ArrayList((1..7).map { prefs.getInt("limit_$it", 0) })) }
+    var editing by rememberSaveable { mutableIntStateOf(-2) }
+    var deleting by rememberSaveable { mutableIntStateOf(-1) }
+    var editingLimit by rememberSaveable { mutableIntStateOf(-1) }
+    var deletingLimit by rememberSaveable { mutableIntStateOf(0) }
+    var status by rememberSaveable { mutableStateOf("") }
+    fun markChanged() { status = "Änderungen noch nicht gespeichert." }
+    LaunchedEffect(Unit) { while (true) { delay(1000); now = ZonedDateTime.now() } }
+    val used = ledger.listenedMs(now)
+    val limit = remember(now.dayOfWeek, revision) { prefs.getInt("limit_${now.dayOfWeek.value}", 0) }
+    val lines = quiet.lines().filter { it.isNotBlank() }
+    val limitGroups = allDays.filter { limits[it - 1] > 0 }.groupBy { limits[it - 1] }
+    if (editing != -2) {
+        key(editing) {
+            QuietEditor(lines.getOrNull(editing)?.let(QuietRuleText.Companion::decode), editing >= 0, { editing = -2 }) { rule ->
+                quiet = lines.toMutableList().apply { if (editing < 0) add(rule.encode()) else set(editing, rule.encode()) }.joinToString("\n")
+                editing = -2
+                markChanged()
+            }
+        }
+    }
+    lines.getOrNull(deleting)?.let { line ->
+        DeleteRuleDialog("Ruhezeit löschen?", quietLabel(line), { deleting = -1 }) {
+            quiet = lines.toMutableList().apply { removeAt(deleting) }.joinToString("\n")
+            deleting = -1
+            markChanged()
+        }
+    }
+    if (editingLimit >= 0) {
+        key(editingLimit) {
+            val previous = limitGroups[editingLimit].orEmpty().toSet()
+            val available = allDays.filter { it in previous || limits[it - 1] == 0 }.toSet()
+            LimitEditor(editingLimit, previous, available, { editingLimit = -1 }) { days, minutes ->
+                limits = applyDailyLimit(limits, previous, days, minutes)
+                editingLimit = -1
+                markChanged()
+            }
+        }
+    }
+    limitGroups[deletingLimit]?.toSet()?.let { days ->
+        DeleteRuleDialog("Hörzeitlimit löschen?", limitLabel(deletingLimit, days.toSet()), { deletingLimit = 0 }) {
+            limits = applyDailyLimit(limits, days.toSet(), emptySet(), 0)
+            deletingLimit = 0
+            markChanged()
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        RuleNote("Heute gehört: ${durationLabel(used)}")
+        RuleNote(if (limit == 0) "Verbleibend: unbegrenzt" else "Verbleibend: ${durationLabel((limit * 60000L - used).coerceAtLeast(0L))}")
+        HorizontalDivider()
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Wiedergabezeit begrenzen", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Switch(hasWindow, { hasWindow = it; markChanged() })
+        }
+        if (hasWindow) TimeFields(start, end, { start = it; markChanged() }, { end = it; markChanged() })
+        HorizontalDivider()
+        Text("Ruhezeiten", style = MaterialTheme.typography.titleSmall)
+        if (lines.isEmpty()) RuleNote("Keine Ruhezeiten eingestellt.")
+        lines.forEachIndexed { index, line -> RuleRow(quietLabel(line), { editing = index }, { deleting = index }) }
+        OutlinedButton(onClick = { editing = -1 }) { Text("Ruhezeit hinzufügen") }
+        HorizontalDivider()
+        Text("Hörzeitlimits", style = MaterialTheme.typography.titleSmall)
+        if (limitGroups.isEmpty()) RuleNote("Keine Hörzeitlimits eingestellt.")
+        limitGroups.forEach { (minutes, days) ->
+            RuleRow(limitLabel(minutes, days.toSet()), { editingLimit = minutes }, { deletingLimit = minutes })
+        }
+        OutlinedButton(onClick = { editingLimit = 0 }) { Text("Hörzeitlimit hinzufügen") }
+        OutlinedTextField(fade, { fade = it.filter { c -> c in '0'..'9' }; markChanged() }, singleLine = true, label = { Text("Abblenden · Sekunden") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+        Button(onClick = {
+            val seconds = fade.toIntOrNull()
+            status = when {
+                hasWindow && !validTimes(start, end) -> "Wähle zwei unterschiedliche Uhrzeiten."
+                seconds == null || seconds !in 0..300 -> "Abblenden: 0 bis 300 Sekunden eingeben."
+                else -> {
+                    val edit = prefs.edit().putString("quiet", quiet).putInt("fade_seconds", seconds)
+                    if (hasWindow) edit.putString("allowed", "$start-$end") else edit.remove("allowed")
+                    limits.forEachIndexed { i, value -> edit.putInt("limit_${i + 1}", value) }
+                    edit.apply()
+                    revision++
+                    "Wiedergaberegeln gespeichert."
+                }
+            }
+        }) { Text("Regeln speichern") }
+        if (status.isNotEmpty()) RuleNote(status)
+    }
+}
+
+@Composable
+private fun RuleRow(label: String, onEdit: () -> Unit, onDelete: () -> Unit) {
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TextButton(onClick = onEdit) { Text("Bearbeiten") }
+                TextButton(onClick = onDelete) { Text("Löschen", color = MaterialTheme.colorScheme.error) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeleteRuleDialog(title: String, label: String, onDismiss: () -> Unit, onDelete: () -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(title) }, text = { Text(label) },
+        confirmButton = { TextButton(onClick = onDelete) { Text("Löschen", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } })
+}
+
+@Composable
+private fun RuleEditorDialog(title: String, enabled: Boolean, onDismiss: () -> Unit, onApply: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text(title, style = MaterialTheme.typography.titleMedium) },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp), content = content) },
+        confirmButton = { TextButton(enabled = enabled, onClick = onApply) { Text("Übernehmen") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } })
+}
+
+@Composable
+private fun QuietEditor(rule: QuietRuleText?, existing: Boolean, onDismiss: () -> Unit, onApply: (QuietRuleText) -> Unit) {
+    var start by rememberSaveable { mutableStateOf(rule?.start ?: "22:00") }
+    var end by rememberSaveable { mutableStateOf(rule?.end ?: "07:00") }
+    var mask by rememberSaveable { mutableIntStateOf(dayMask(rule?.days.orEmpty())) }
+    val days = selectedDays(mask)
+    RuleEditorDialog(if (existing) "Ruhezeit bearbeiten" else "Neue Ruhezeit", days.isNotEmpty() && validTimes(start, end),
+        onDismiss, { onApply(QuietRuleText(start, end, days)) }) {
+        TimeFields(start, end, { start = it }, { end = it })
+        Text("Starttage auswählen", style = MaterialTheme.typography.titleSmall)
+        DayChips(days, allDays) { mask = dayMask(it) }
+        if (start > end) RuleNote("Endet am nächsten Morgen.")
+        if (start == end) RuleNote("Start und Ende müssen verschieden sein.")
+    }
+}
+
+@Composable
+private fun LimitEditor(current: Int, previous: Set<Int>, available: Set<Int>, onDismiss: () -> Unit, onApply: (Set<Int>, Int) -> Unit) {
+    var input by rememberSaveable { mutableStateOf(if (current > 0) current.toString() else "") }
+    var mask by rememberSaveable { mutableIntStateOf(dayMask(previous)) }
+    val days = selectedDays(mask)
+    val minutes = input.toIntOrNull()?.takeIf { it > 0 }
+    RuleEditorDialog(if (current > 0) "Hörzeitlimit bearbeiten" else "Neues Hörzeitlimit", days.isNotEmpty() && minutes != null,
+        onDismiss, { minutes?.let { onApply(days, it) } }) {
+        Text("Wochentage auswählen", style = MaterialTheme.typography.titleSmall)
+        DayChips(days, available) { mask = dayMask(it) }
+        if (available != allDays) RuleNote("Ausgegraute Tage haben bereits ein anderes Limit.")
+        OutlinedTextField(input, { value -> input = value.filter { it in '0'..'9' } }, singleLine = true,
+            label = { Text("Minuten pro Tag") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun DayChips(days: Set<Int>, available: Set<Int>, onChange: (Set<Int>) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilterChip(selected = available.isNotEmpty() && days == available, enabled = available.isNotEmpty(),
+            onClick = { onChange(if (days == available) emptySet() else available) }, label = { Text("Alle") })
+        dayLabels.forEachIndexed { index, label ->
+            val day = index + 1
+            FilterChip(selected = day in days, enabled = day in available,
+                onClick = { onChange(if (day in days) days - day else days + day) }, label = { Text(label) })
+        }
+    }
+}
+
+@Composable
+private fun TimeFields(start: String, end: String, onStart: (String) -> Unit, onEnd: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TimeField("Startzeit", start, Modifier.weight(1f), onStart)
+        TimeField("Endzeit", end, Modifier.weight(1f), onEnd)
+    }
+}
+
+@Composable
+private fun TimeField(label: String, value: String, modifier: Modifier, onChange: (String) -> Unit) {
+    val context = LocalContext.current
+    Column(modifier) {
+        Text(label, style = MaterialTheme.typography.titleSmall)
+        OutlinedButton(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp), onClick = {
+            val time = asClock(value) ?: LocalTime.of(7, 0)
+            TimePickerDialog(context, { _, hour, minute -> onChange(LocalTime.of(hour, minute).format(clockFormat)) }, time.hour, time.minute, true).apply {
+                setTitle(label)
+                show()
+            }
+        }) { Text(value, style = MaterialTheme.typography.bodyMedium) }
+    }
+}
+
+@Composable
+private fun RuleNote(value: String) = Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+
+private fun durationLabel(ms: Long): String = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
+
+===== app/src/test/java/de/basecore/klangkiste2/core/ThemeCodecTest.kt =====
+package de.basecore.klangkiste2.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ThemeCodecTest {
+    @Test
+    fun `princess and ocean themes are valid`() {
+        val princess = ThemeCodec.parse(ThemeCodec.PRINCESS_JSON).getOrThrow()
+        val ocean = ThemeCodec.parse(ThemeCodec.OCEAN_JSON).getOrThrow()
+        assertEquals("Prinzessin", princess.name)
+        assertEquals("Ozean", ocean.name)
+        assertEquals("#EC4899", princess.play)
+        assertEquals("#0EA5E9", ocean.play)
+    }
+
+    @Test
+    fun `unsupported version is rejected`() {
+        val json = ThemeCodec.PRINCESS_JSON.replace("\"version\": 1", "\"version\": 2")
+        assertTrue(ThemeCodec.parse(json).isFailure)
+    }
+
+    @Test
+    fun `invalid color is rejected`() {
+        val json = ThemeCodec.PRINCESS_JSON.replace("#EC4899", "pink")
+        assertTrue(ThemeCodec.parse(json).isFailure)
+    }
+
+    @Test
+    fun `oversized theme is rejected`() {
+        val json = "{".repeat(600 * 1024)
+        assertTrue(ThemeCodec.parse(json).isFailure)
+    }
+
+    @Test
+    fun `unsupported image is rejected`() {
+        val json = ThemeCodec.PRINCESS_JSON.replace(
+            "\"buttons\":",
+            "\"backgroundImageBase64\": \"aGVsbG8=\",\n  \"buttons\":"
+        )
+        assertTrue(ThemeCodec.parse(json).isFailure)
+    }
+
+    @Test
+    fun `serialization round trip preserves theme`() {
+        val original = ThemeCodec.parse(ThemeCodec.OCEAN_JSON).getOrThrow()
+        val restored = ThemeCodec.parse(ThemeCodec.serialize(original)).getOrThrow()
+        assertEquals(original, restored)
+    }
+
+    @Test
+    fun `foreground ensures readable contrast`() {
+        assertEquals("#FFFFFF", ThemeCodec.foregroundFor("#0EA5E9"))
+        assertEquals("#111111", ThemeCodec.foregroundFor("#F472B6"))
+    }
+}
+===== app/src/test/java/de/basecore/klangkiste2/ui/BackgroundColorPaletteTest.kt =====
+package de.basecore.klangkiste2.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class BackgroundColorPaletteTest {
+    @Test fun acceptsSixDigitValuesAndNormalizesInput() {
+        assertEquals("#1A7F6E", normalizeBackgroundHex(" #1a7f6e "))
+        assertEquals("#000000", normalizeBackgroundHex("000000"))
+    }
+
+    @Test fun acceptsEightDigitsWithoutReorderingAlpha() {
+        assertEquals("#801A7F6E", normalizeBackgroundHex("801a7f6e"))
+        assertEquals("#00FFFFFF", normalizeBackgroundHex("#00FFFFFF"))
+    }
+
+    @Test fun rejectsInvalidInput() {
+        for (input in listOf("", "#", "#ABC", "#12345", "#1234567", "#123456789", "#12G45Z", "##112233", "#12 3456", "red")) {
+            assertNull(input, normalizeBackgroundHex(input))
+        }
+    }
+}
+
