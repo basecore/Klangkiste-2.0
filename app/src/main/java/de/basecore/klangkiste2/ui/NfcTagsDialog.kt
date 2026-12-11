@@ -51,7 +51,7 @@ fun NfcConflictDialog(conflict: NfcConflict, onConfirm: () -> Unit, onDismiss: (
         onDismissRequest = onDismiss,
         title = { Text("NFC-Tag schon vergeben") },
         text = { Text("Dieser Tag (${conflict.uid}) ist bereits für ${conflict.ownerLabel} angelernt. Dort entfernen und für ${conflict.targetLabel} verwenden?") },
-        confirmButton = { Button(onClick = onConfirm) { Text("Umhängen") } },
+        confirmButton = { Button(onClick = onConfirm) { Text("Zuweisen") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } }
     )
 }

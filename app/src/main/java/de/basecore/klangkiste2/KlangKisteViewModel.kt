@@ -459,7 +459,7 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
   assignNfc(uid,trackId,playlistId)
   _message.value="NFC-Tag gespeichert: $uid"
  }
- fun confirmNfcConflict(){val c=_nfcConflict.value?:return;_nfcConflict.value=null;viewModelScope.launch{assignNfc(c.uid,c.forTrackId,c.forPlaylistId);logAsync("nfc_reassign",c.forTrackId,"Tag ${c.uid} von ${c.ownerLabel} zu ${c.targetLabel}");_message.value="NFC-Tag umgehängt: ${c.uid}"}}
+ fun confirmNfcConflict(){val c=_nfcConflict.value?:return;_nfcConflict.value=null;viewModelScope.launch{assignNfc(c.uid,c.forTrackId,c.forPlaylistId);logAsync("nfc_reassign",c.forTrackId,"Tag ${c.uid} von ${c.ownerLabel} zu ${c.targetLabel}");_message.value="NFC-Tag zugewiesen: ${c.uid}"}}
  fun dismissNfcConflict(){_nfcConflict.value=null;_message.value="Zuordnung abgebrochen."}
  fun deleteNfcTag(uid:String){viewModelScope.launch{db.nfcTagDao().delete(uid);logAsync("nfc_tag_deleted",null,"Tag $uid entfernt");_message.value="NFC-Tag entfernt."}}
  fun onNfcTag(uid:String){viewModelScope.launch{val normalized=uid.replace(Regex("[:\\-\\s]"),"").uppercase(Locale.ROOT);log("scan",_currentTrackId.value,0.0,uid);if(pairingStop){pairingStop=false;nfcPrefs.edit().putString("stop_uid",normalized).apply();_nfcStopTag.value=normalized;_message.value="Stopp-Tag gespeichert.";return@launch};if(_isChildMode.value){if(normalized==nfcPrefs.getString("stop_uid",null)){stopByTag();return@launch};val tag=db.nfcTagDao().get(normalized)?:db.nfcTagDao().get(reverseUid(normalized));if(tag!=null){val item=tracks.value.firstOrNull{it.track.id==tag.trackId};if(item!=null){playTrackForTag(normalized,item);return@launch}}
