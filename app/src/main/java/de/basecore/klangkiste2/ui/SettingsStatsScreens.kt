@@ -102,6 +102,12 @@ internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity
                 Slider(settings.maxVolume, { value -> vm.updateSettings { it.copy(maxVolume = value.coerceIn(0f, 1f)) } })
                 OutlinedButton(onClick = vm::playTestTone) { Text("Testton abspielen") }
                 Note("Prüfe die Begrenzung bei der Medienlautstärke, die das Gerät im Kindermodus tatsächlich nutzt.")
+                HorizontalDivider()
+                var normalize by remember { mutableStateOf(de.basecore.klangkiste2.playback.LoudnessPrefs.isEnabled(context)) }
+                SettingSwitch("Lautstärke der Hörbücher angleichen", "Alle Hörbücher klingen etwa gleich laut, damit niemand nach jedem Hörbuch nachregeln muss. Kapitel eines Hörbuchs bleiben unverändert. Bei einem neuen Hörbuch wird die Lautstärke beim ersten Abspielen kurz gemessen.", normalize) { v ->
+                    normalize = v
+                    de.basecore.klangkiste2.playback.LoudnessPrefs.setEnabled(context, v)
+                }
             }
         }
         item(key = "parent_access") {
