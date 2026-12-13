@@ -25,8 +25,8 @@ Falls die Sprachausgabe später erweitert wird, kann diese Standardzuordnung ang
 
 ## APK herunterladen
 
-1. Öffne [GitHub Releases](https://github.com/basecore/Klangkiste-2.0/releases). Wähle die reguläre Veröffentlichung, sobald verfügbar, und lade die `.apk` unter **Assets** herunter. Ein Eintrag mit „Pre-release“ ist eine Vorschau. Die automatisch erzeugten Quellcode-Archive sind keine Installationsdateien.
-2. Die aktuelle Debug-Vorschau ist [**v2.0.0-preview.9**](https://github.com/basecore/Klangkiste-2.0/releases/tag/v2.0.0-preview.9) mit Unterstützung für in MP3-Dateien eingebettete Coverbilder. Die APK `KlangKiste-2.0.0-preview.9-debug.apk` steht dort unter **Assets**. Frühere Vorschauen bleiben auf der Releases-Seite verfügbar.
+1. Die veröffentlichte Debug-Vorschau [v2.0.0-preview.9](https://github.com/basecore/Klangkiste-2.0/releases/tag/v2.0.0-preview.9) enthält eingebettete MP3-Cover. Unter **Assets** liegt `KlangKiste-2.0.0-preview.9-debug.apk`. Weitere Veröffentlichungen findest du unter [GitHub Releases](https://github.com/basecore/Klangkiste-2.0/releases). Die automatisch erzeugten Quellcode-Archive sind keine Installationsdateien.
+2. Die [Versionshinweise zu Vorschau 10](docs/RELEASE-NOTES-v2.0.0-preview.10.md) beschreiben den neueren `main`-Stand `367c9c5`: TAF-Import mit Kapiteln und passender Cover-Zuordnung, neue NFC-Funktionen und weitere Anpassungen. Für einen Testbuild öffne unter [Android Debug APK](https://github.com/basecore/Klangkiste-2.0/actions/workflows/android-debug.yml?query=branch%3Amain) einen erfolgreichen Lauf für genau diesen Commit. Enthält er das Artefakt `KlangKiste-2.0-debug-apk`, lade es herunter und entpacke `app-debug.apk`. Das Aktionsartefakt ist zeitlich begrenzt und kein GitHub Release.
 3. Öffne die APK auf dem Gerät. Erlaube bei Bedarf die Installation aus dieser Quelle nur der dafür verwendeten vertrauenswürdigen App.
 4. Vor dem Wechsel von einer Debug-Vorschau auf eine anders signierte APK: JSON exportieren und Audiodateien separat sichern. Bei abweichender Signatur ist kein direktes Update möglich. Eine Deinstallation löscht die App-Daten, auch intern kopierte Medien. Hinweise: [Datenmigration](docs/DATA-MIGRATION.md).
 
@@ -44,13 +44,13 @@ Voraussetzungen: Android 8.0 (API 26) oder neuer; Zielversion Android 15 (API 35
 
 | Bereich | Funktionen |
 | --- | --- |
-| Kinderplayer | Große, optional bunte Bedienelemente, optionale Bibliothek und Würfel-Taste, wählbarer Hintergrund mit Farbpalette, Schlafansicht, Hintergrundwiedergabe und Wiederaufnahme des Hörfortschritts. Im Design-Editor lassen sich Tastenfarben und -formen, Schriftart, Textgröße und die Position der Elemente ändern. Die Designs „Prinzessin“ und „Ozean“ bringen eigene Hintergründe mit. |
+| Kinderplayer | Große, im Standarddesign bunte Bedienelemente, optionale Bibliothek und Würfel-Taste, wählbarer Hintergrund mit Farbpalette, Schlafansicht, Hintergrundwiedergabe und Wiederaufnahme des Hörfortschritts. Im Design-Editor lassen sich Tastenfarben und -formen, Schriftart, Textgröße und die Position der Elemente ändern. Die Designs „Prinzessin“ und „Ozean“ bringen eigene Hintergründe mit. |
 | Kinderbibliothek | Sammlungskacheln mit bis zu vier verschiedenen Covern und der Anzahl der Hörspiele. Eigene Übercover bleiben erhalten. Titel ohne Bereich bleiben sichtbar; „Alle Titel einzeln“ öffnet die flache Ansicht. |
-| NFC | Tags im Elternbereich einem Titel zuordnen und im Kindermodus zum Start ans Handy halten. Die Zuordnung liegt in der App; der Tag enthält nicht das Hörspiel. |
-| Bibliothek | Dateien und Ordner mit Vorschau importieren, suchen, Titel nach Alter filtern und mehrere Titel auswählen. Audiodateien können verknüpft oder in den App-Speicher kopiert werden. Wiedergabelisten und CUE-Sprungmarken werden unterstützt. Eingebettete Coverbilder in MP3-Dateien – JPEG oder PNG – werden beim Import als Cover übernommen, sofern keine separate Coverdatei vorhanden ist. |
+| NFC | Tags im Elternbereich einem Titel zuordnen und im Kindermodus zum Start oder Fortsetzen ans Handy halten. Optional stoppt die Wiedergabe beim Abnehmen; ein eigener Stopp-Tag ist ebenfalls möglich. Zuordnungen lassen sich löschen, und die App warnt bei schon vergebenen Tags. Die Zuordnung liegt in der App; der Tag enthält nicht das Hörspiel. |
+| Bibliothek | Dateien und Ordner mit Vorschau importieren, suchen, Titel nach Alter filtern und mehrere Titel auswählen. Audiodateien können verknüpft oder in den App-Speicher kopiert werden. Wiedergabelisten, CUE-Sprungmarken und lokale TeddyCloud-TAF-Dateien mit Kapitelmarken werden unterstützt. Gleichnamige Bilddateien haben beim Cover-Import Vorrang. Bei mehreren TAFs im selben Ordner erhalten TAFs ohne eigenes Bild kein anderes Ordnercover. Eingebettete JPEG- und PNG-Cover aus MP3-Dateien werden genutzt, sofern kein vorrangiges Cover vorliegt. |
 | Hörregeln | Eigene Einstellungskarte für Wiedergabefenster, Ruhezeiten und Tageslimits je Wochentag. Resthörzeit und Sperrhinweise im Kindermodus, Abblenddauer und globaler Altersfilter. Titel ohne Altersempfehlung bleiben erlaubt. Eigene Sprachansagen für Ruhezeit, aufgebrauchtes Hörzeitlimit und Gute Nacht lassen sich im Elternbereich aufnehmen, anhören, ersetzen und zurücksetzen. Die Ansage zur maximalen Lautstärke bleibt unverändert. |
-| Schlaf-Timer und Display | Timer nach Zeit oder Anzahl der Hörspiele, Displayoptionen und Stromsparansicht beim Umdrehen. |
-| Elternbereich | Einmaliger Hinweis zur Rückkehr aus dem Kindermodus und eine optionale vierstellige PIN mit Wartezeiten nach Fehlversuchen. Dazu Nutzungsstatistik, Lautstärkebegrenzung und Testton, Prüfung auf eine deutsche Vorlesestimme und Android-App-Pinning. |
+| Schlaf-Timer und Display | Timer nach Zeit oder Anzahl der Hörspiele; der Zeit-Timer blendet die Wiedergabe in den letzten 20 Sekunden aus. Displayoptionen und standardmäßig aktive Stromsparansicht beim Umdrehen. |
+| Elternbereich | Einmaliger Hinweis zur Rückkehr aus dem Kindermodus und eine optionale vierstellige PIN mit Wartezeiten nach Fehlversuchen. Dazu zurücksetzbare Nutzungsstatistik, optionale Lautstärkeangleichung für Hörbücher, Lautstärkebegrenzung und Testton, Prüfung auf eine deutsche Vorlesestimme und Android-App-Pinning. |
 | Daten und Inhalte | JSON-Import und -Export, Migration bestehender PWA-Backups, erneutes Verknüpfen fehlender Audiodateien, OHRKA-Onlinekatalog für Metadaten mit separater Audiozuordnung sowie optionale Online-Beispiele. |
 
 ### Zugang zum Elternbereich
@@ -89,7 +89,7 @@ Die dauerhaft sichtbare Karte, die Regeleditoren, die Resthörzeit und die Sperr
 
 ### Umgesetzt: Eigene Sprachansagen
 
-Im Elternbereich lassen sich eigene Ansagen für Ruhezeit, aufgebrauchtes Hörzeitlimit und Gute Nacht aufnehmen, anhören, ersetzen und auf die Standardtexte zurücksetzen. Die Ansage zur maximalen Lautstärke bleibt unverändert. Die Aufnahmen bleiben lokal auf dem Gerät, werden in der JSON-Sicherung berücksichtigt und funktionieren auch ohne MP3-Dateien. Die Funktion ist mit [PR #17](https://github.com/basecore/Klangkiste-2.0/pull/17) in `main` übernommen.
+Im Elternbereich lassen sich eigene Ansagen für Ruhezeit, aufgebrauchtes Hörzeitlimit und Gute Nacht aufnehmen, anhören, ersetzen und auf die Standardtexte zurücksetzen. Die Ansage zur maximalen Lautstärke bleibt unverändert. Die Aufnahmen bleiben lokal auf dem Gerät, werden in der JSON-Sicherung berücksichtigt und funktionieren auch ohne MP3-Dateien. Die Funktion ist mit [PR #17](https://github.com/basecore/Klangkiste2.0/pull/17) in `main` übernommen.
 
 ### Umgesetzt: Anklickbare Farbpalette
 
@@ -110,6 +110,10 @@ Beim Import wird nun auch ein in einer MP3-Datei eingebettetes Coverbild (`APIC`
 ### Umgesetzt: Kinderplayer-Design-Editor
 
 Der Editor unter **Elternbereich → Einstellungen → Kinderplayer-Design** zeigt eine Vorschau im Format des eigenen Displays, die dieselbe Oberfläche nutzt wie der echte Kindermodus. Tasten und Elemente werden in der Vorschau angetippt, um Farbe und Form zu ändern. Im Modus „Elemente ziehen statt antippen“ lassen sich Elemente verschieben, optional mit 5-%-Raster. Bibliothek und Würfel sowie Sleep-Timer, Hörzeit-Timer, Akku und WLAN bewegen sich als Gruppe. Dazu kommen eine eigene Schlaf-Vorschau und eigene Hintergründe für die Designs Prinzessin und Ozean. Die Funktion ist mit [PR #33](https://github.com/basecore/Klangkiste-2.0/pull/33) in `main` übernommen und für **v2.0.0-preview.8** vorgesehen.
+
+### Umgesetzt: Lokaler TAF-Import
+
+Lokal vorliegende TeddyCloud-TAF-Dateien lassen sich mit Kapitelmarken importieren ([PR #54](https://github.com/basecore/Klangkiste-2.0/pull/54)). Beim Ordnerimport sind mehrere TAFs getrennte Titel: Zu `geschichte.taf` passt zum Beispiel `geschichte.jpg`; eine andere TAF ohne eigenes Cover übernimmt dieses Bild nicht ([PR #63](https://github.com/basecore/Klangkiste-2.0/pull/63)). Der lokale Import ist keine direkte TeddyCloud-Verbindung.
 
 Die folgenden Ideen sind noch nicht umgesetzt. Reihenfolge und Machbarkeit sind offen; externe Integrationen hängen von kompatibler Hardware, verfügbaren Schnittstellen und den jeweiligen Nutzungsbedingungen ab.
 
