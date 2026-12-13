@@ -89,7 +89,7 @@ Die dauerhaft sichtbare Karte, die Regeleditoren, die Resthörzeit und die Sperr
 
 ### Umgesetzt: Eigene Sprachansagen
 
-Im Elternbereich lassen sich eigene Ansagen für Ruhezeit, aufgebrauchtes Hörzeitlimit und Gute Nacht aufnehmen, anhören, ersetzen und auf die Standardtexte zurücksetzen. Die Ansage zur maximalen Lautstärke bleibt unverändert. Die Aufnahmen bleiben lokal auf dem Gerät, werden in der JSON-Sicherung berücksichtigt und funktionieren auch ohne MP3-Dateien. Die Funktion ist mit [PR #17](https://github.com/basecore/Klangkiste2.0/pull/17) in `main` übernommen.
+Im Elternbereich lassen sich eigene Ansagen für Ruhezeit, aufgebrauchtes Hörzeitlimit und Gute Nacht aufnehmen, anhören, ersetzen und auf die Standardtexte zurücksetzen. Die Ansage zur maximalen Lautstärke bleibt unverändert. Die Aufnahmen bleiben lokal auf dem Gerät, werden in der JSON-Sicherung berücksichtigt und funktionieren auch ohne MP3-Dateien. Die Funktion ist mit [PR #17](https://github.com/basecore/Klangkiste-2.0/pull/17) in `main` übernommen.
 
 ### Umgesetzt: Anklickbare Farbpalette
 
