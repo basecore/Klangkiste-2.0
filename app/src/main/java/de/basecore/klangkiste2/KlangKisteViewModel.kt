@@ -136,6 +136,7 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
   installCrashHandler()
   checkPendingCrashReport()
   connectController()
+  restoreLastTrack()
   refreshVoicePrompts()
   tts = TextToSpeech(app) { status ->
    val engine = tts
@@ -347,7 +348,22 @@ class KlangKisteViewModel(application:Application):AndroidViewModel(application)
   controller?.pause()
   logAsync("nfc_removed",_currentTrackId.value,"Tag abgenommen: $uid")
  }
- fun togglePlay(){val c=controller;if(c==null||c.mediaItemCount==0){if(_isChildMode.value){tracks.value.firstOrNull{it.audioParts.isNotEmpty()}?.let(::playTrack);return};_message.value="Wähle zuerst ein Hörspiel.";return};if(c.isPlaying)c.pause()else c.play()}
+ fun togglePlay(){val c=controller;if(c==null||c.mediaItemCount==0){if(_isChildMode.value){(tracks.value.firstOrNull{it.track.id==settings.value.lastTrackId&&it.audioParts.isNotEmpty()}?:tracks.value.firstOrNull{it.audioParts.isNotEmpty()})?.let(::playTrack);return};_message.value="Wähle zuerst ein Hörspiel.";return};if(c.isPlaying)c.pause()else c.play()}
+ private fun restoreLastTrack(){
+  viewModelScope.launch{
+   val id=db.settingsDao().get()?.lastTrackId?.takeIf{it.isNotBlank()}?:return@launch
+   val item=withTimeoutOrNull(10000){tracks.first{list->list.any{it.track.id==id}}}?.firstOrNull{it.track.id==id}?:return@launch
+   withTimeoutOrNull(10000){while(controller==null)delay(100)}
+   val c=controller?:return@launch
+   if(c.mediaItemCount>0)return@launch
+   val parts=item.audioParts.sortedBy{it.position};if(parts.isEmpty())return@launch
+   val meta=MediaMetadata.Builder().setTitle(item.track.title).setArtist("KlangKiste").build()
+   val queue=parts.map{MediaItem.Builder().setMediaId(item.track.id).setUri(Uri.parse(it.uriString)).setMediaMetadata(meta).build()}
+   c.setMediaItems(queue,item.track.lastTrackIndex.coerceIn(0,queue.lastIndex),item.track.lastPositionMs.coerceAtLeast(0));c.prepare();runCatching{c.volume=playbackGain()}
+   _currentTrackId.value=item.track.id
+   setLastAction("Letztes Hörspiel wiederhergestellt")
+  }
+ }
  fun seekTo(ms:Long){controller?.seekTo(ms.coerceAtLeast(0))}
  fun skipForward(){controller?.let{it.seekTo((it.currentPosition+30000).coerceAtMost(it.duration.takeIf{d->d!=C.TIME_UNSET&&d>0}?:Long.MAX_VALUE));logAsync("seek",_currentTrackId.value,"+30 Sekunden")}}
  fun skipBack(){controller?.let{it.seekTo((it.currentPosition-30000).coerceAtLeast(0));logAsync("control",_currentTrackId.value,"Reset")}}
