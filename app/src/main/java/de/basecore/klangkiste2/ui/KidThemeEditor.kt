@@ -329,7 +329,7 @@ internal fun KidThemeEditor(
 
     var draft by remember {
         mutableStateOf(
-            active ?: ThemeCodec.parse(ThemeCodec.PRINCESS_JSON).getOrThrow()
+            active ?: ThemeCodec.parse(ThemeCodec.STANDARD_JSON).getOrThrow()
         )
     }
     var message by remember { mutableStateOf<String?>(null) }
@@ -486,26 +486,51 @@ internal fun KidThemeEditor(
                     style = MaterialTheme.typography.titleLarge
                 )
 
+                val presetNames = setOf("standard", "prinzessin", "ozean")
+                val presetKey = draft.name.trim().lowercase().let { if (it in presetNames) it else "eigenes" }
+                val customTheme = remember {
+                    active?.takeIf { it.name.trim().lowercase() !in presetNames }
+                }
+
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+                    FilterChip(
+                        selected = presetKey == "standard",
+                        enabled = !busy,
+                        onClick = {
+                            draft = ThemeCodec.parse(ThemeCodec.STANDARD_JSON).getOrThrow()
+                            message = null
+                        },
+                        label = { Text("Standard") }
+                    )
+                    FilterChip(
+                        selected = presetKey == "prinzessin",
                         enabled = !busy,
                         onClick = {
                             draft = ThemeCodec.parse(ThemeCodec.PRINCESS_JSON).getOrThrow()
                             message = null
-                        }
-                    ) {
-                        Text("Prinzessin")
-                    }
-
-                    OutlinedButton(
+                        },
+                        label = { Text("Prinzessin") }
+                    )
+                    FilterChip(
+                        selected = presetKey == "ozean",
                         enabled = !busy,
                         onClick = {
                             draft = ThemeCodec.parse(ThemeCodec.OCEAN_JSON).getOrThrow()
                             message = null
-                        }
-                    ) {
-                        Text("Ozean")
-                    }
+                        },
+                        label = { Text("Ozean") }
+                    )
+                    FilterChip(
+                        selected = presetKey == "eigenes",
+                        enabled = !busy,
+                        onClick = {
+                            if (presetKey != "eigenes") {
+                                draft = customTheme ?: draft.copy(name = "Eigenes")
+                            }
+                            message = null
+                        },
+                        label = { Text("Eigenes") }
+                    )
                 }
 
                 Text(

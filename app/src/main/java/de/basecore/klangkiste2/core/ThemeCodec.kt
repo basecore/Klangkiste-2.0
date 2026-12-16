@@ -40,6 +40,14 @@ object ThemeCodec {
     val OCEAN_JSON = preset("Ozean", "#EAF6FF", "#DFF3FF",
         "#0EA5E9", "#0284C7", "#38BDF8", "#60A5FA", "#2563EB", "#38BDF8", "#60A5FA", "#1D4ED8")
 
+    val STANDARD_JSON = preset("Standard", "#2C3E50", "#000000",
+        "#FF4757", "#FF4757", "#FF4757", "#F1C40F", "#1D719F", "#B74E3A", "#834BA4", "#007E83")
+        .replace("\"backgroundMode\": \"original\",",
+            "\"backgroundMode\": \"original\",\n  \"sleepBackgroundMode\": \"original\",")
+
+    fun isStandard(theme: KidTheme): Boolean =
+        serialize(theme) == serialize(parse(STANDARD_JSON).getOrThrow())
+
     private fun preset(name: String, background: String, sleep: String, vararg colors: String): String = """
         {
           "format": "$FORMAT",
