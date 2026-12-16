@@ -1,5 +1,6 @@
 package de.basecore.klangkiste2.core
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -70,9 +71,38 @@ class MotionGestureDetectorTest {
         assertTrue(d.onSample(-8f, 0f, g, t).contains(MotionSignal.Knock(MotionGesture.KNOCK_RIGHT)))
     }
 
+    @Test fun knockFromTopAndBottom() {
+        val d = MotionGestureDetector()
+        feed(d, 0f, 0f, g, 50)
+        assertTrue(d.onSample(0f, -8f, g, t).contains(MotionSignal.Knock(MotionGesture.KNOCK_TOP)))
+        t += 20_000_000L
+        feed(d, 0f, 0f, g, 50)
+        assertTrue(d.onSample(0f, 8f, g, t).contains(MotionSignal.Knock(MotionGesture.KNOCK_BOTTOM)))
+    }
+
     @Test fun knockWorksFaceDown() {
         val d = MotionGestureDetector(faceDownMode = FaceDownMode.SIDES)
         feed(d, 0f, 0f, -g, 50)
         assertTrue(d.onSample(8f, 0f, -g, t).contains(MotionSignal.Knock(MotionGesture.KNOCK_RIGHT)))
+    }
+
+    @Test fun debugExposesAnglesAndThresholds() {
+        val d = MotionGestureDetector(sensitivity = 1)
+        feed(d, 0f, 0f, g, 25)
+        feed(d, -s30, 0f, c30, 100)
+        val debug = d.lastDebug
+        assertTrue(debug.roll > 25f)
+        assertEquals(25f, debug.enterDeg, 0.001f)
+        assertEquals(6f, debug.knockThreshold, 0.001f)
+        assertTrue(debug.flat)
+    }
+
+    @Test fun layoutPresetsMapKnocksToTrackChanges() {
+        assertEquals(MotionAction.NEXT_TRACK, MotionLayout.PORTRAIT.actions[MotionGesture.KNOCK_RIGHT])
+        assertEquals(MotionAction.NEXT_TRACK, MotionLayout.LANDSCAPE_TOP_RIGHT.actions[MotionGesture.KNOCK_TOP])
+        assertEquals(MotionAction.NEXT_TRACK, MotionLayout.LANDSCAPE_TOP_LEFT.actions[MotionGesture.KNOCK_BOTTOM])
+        MotionLayout.entries.forEach { layout ->
+            assertEquals(MotionGesture.entries.size, layout.actions.size)
+        }
     }
 }

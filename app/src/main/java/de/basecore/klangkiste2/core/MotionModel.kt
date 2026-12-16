@@ -10,7 +10,9 @@ enum class MotionGesture(val id: String, val label: String) {
     TILT_FORWARD("tilt_forward", "Nach vorn kippen"),
     TILT_BACK("tilt_back", "Nach hinten kippen"),
     KNOCK_LEFT("knock_left", "Von links anklopfen"),
-    KNOCK_RIGHT("knock_right", "Von rechts anklopfen");
+    KNOCK_RIGHT("knock_right", "Von rechts anklopfen"),
+    KNOCK_TOP("knock_top", "Von oben anklopfen"),
+    KNOCK_BOTTOM("knock_bottom", "Von unten anklopfen");
 
     val isTilt: Boolean
         get() = this == TILT_LEFT || this == TILT_RIGHT || this == TILT_FORWARD || this == TILT_BACK
@@ -40,23 +42,73 @@ enum class FaceDownMode(val id: String, val label: String) {
     }
 }
 
+/** Vorgefertigte Belegungen je nachdem, wie das Gerät auf dem Tisch liegt. Gesten beziehen sich auf die Geräteseiten. */
+enum class MotionLayout(
+    val id: String,
+    val label: String,
+    val hint: String,
+    val actions: Map<MotionGesture, MotionAction>
+) {
+    PORTRAIT(
+        "portrait", "Hochformat",
+        "Handy liegt normal vor dir. Kippen nach links/rechts spult, vorn/hinten ändert die Lautstärke, Anklopfen von links/rechts wechselt den Titel.",
+        mapOf(
+            MotionGesture.TILT_RIGHT to MotionAction.SEEK_FORWARD,
+            MotionGesture.TILT_LEFT to MotionAction.SEEK_BACK,
+            MotionGesture.TILT_FORWARD to MotionAction.VOLUME_DOWN,
+            MotionGesture.TILT_BACK to MotionAction.VOLUME_UP,
+            MotionGesture.KNOCK_RIGHT to MotionAction.NEXT_TRACK,
+            MotionGesture.KNOCK_LEFT to MotionAction.PREVIOUS_TRACK,
+            MotionGesture.KNOCK_TOP to MotionAction.NONE,
+            MotionGesture.KNOCK_BOTTOM to MotionAction.NONE
+        )
+    ),
+    LANDSCAPE_TOP_RIGHT(
+        "landscape_top_right", "Querformat, Oberkante rechts",
+        "Handy um 90° gedreht, die Oberkante zeigt zu dir nach rechts. Zur Seite kippen spult, Anklopfen an der Oberkante springt vor, an der Unterkante zurück.",
+        mapOf(
+            MotionGesture.TILT_FORWARD to MotionAction.SEEK_FORWARD,
+            MotionGesture.TILT_BACK to MotionAction.SEEK_BACK,
+            MotionGesture.TILT_RIGHT to MotionAction.VOLUME_UP,
+            MotionGesture.TILT_LEFT to MotionAction.VOLUME_DOWN,
+            MotionGesture.KNOCK_TOP to MotionAction.NEXT_TRACK,
+            MotionGesture.KNOCK_BOTTOM to MotionAction.PREVIOUS_TRACK,
+            MotionGesture.KNOCK_LEFT to MotionAction.NONE,
+            MotionGesture.KNOCK_RIGHT to MotionAction.NONE
+        )
+    ),
+    LANDSCAPE_TOP_LEFT(
+        "landscape_top_left", "Querformat, Oberkante links",
+        "Handy um 90° gedreht, die Oberkante zeigt zu dir nach links. Zur Seite kippen spult, Anklopfen an der Unterkante springt vor, an der Oberkante zurück.",
+        mapOf(
+            MotionGesture.TILT_BACK to MotionAction.SEEK_FORWARD,
+            MotionGesture.TILT_FORWARD to MotionAction.SEEK_BACK,
+            MotionGesture.TILT_LEFT to MotionAction.VOLUME_UP,
+            MotionGesture.TILT_RIGHT to MotionAction.VOLUME_DOWN,
+            MotionGesture.KNOCK_BOTTOM to MotionAction.NEXT_TRACK,
+            MotionGesture.KNOCK_TOP to MotionAction.PREVIOUS_TRACK,
+            MotionGesture.KNOCK_LEFT to MotionAction.NONE,
+            MotionGesture.KNOCK_RIGHT to MotionAction.NONE
+        )
+    );
+
+    companion object {
+        fun byId(value: String?): MotionLayout? = entries.firstOrNull { it.id == value }
+    }
+}
+
 data class MotionConfig(
     val enabled: Boolean = false,
     val seekStepSeconds: Int = 30,
     val listenMs: Int = 2000,
     val sensitivity: Int = 1,
     val faceDownMode: FaceDownMode = FaceDownMode.SIDES,
+    val layout: MotionLayout = MotionLayout.PORTRAIT,
+    val confirmBeep: Boolean = true,
     val actions: Map<MotionGesture, MotionAction> = DEFAULT_ACTIONS
 ) {
     companion object {
-        val DEFAULT_ACTIONS: Map<MotionGesture, MotionAction> = mapOf(
-            MotionGesture.TILT_RIGHT to MotionAction.SEEK_FORWARD,
-            MotionGesture.TILT_LEFT to MotionAction.SEEK_BACK,
-            MotionGesture.TILT_FORWARD to MotionAction.VOLUME_DOWN,
-            MotionGesture.TILT_BACK to MotionAction.VOLUME_UP,
-            MotionGesture.KNOCK_RIGHT to MotionAction.NEXT_TRACK,
-            MotionGesture.KNOCK_LEFT to MotionAction.PREVIOUS_TRACK
-        )
+        val DEFAULT_ACTIONS: Map<MotionGesture, MotionAction> = MotionLayout.PORTRAIT.actions
     }
 }
 
@@ -67,11 +119,36 @@ sealed interface MotionSignal {
     data class Knock(override val gesture: MotionGesture) : MotionSignal
 }
 
+/** Momentaufnahme der Sensorwerte und Schwellen für die Anzeige im Testmodus. */
+data class MotionDebug(
+    val x: Float = 0f,
+    val y: Float = 0f,
+    val z: Float = 0f,
+    val roll: Float = 0f,
+    val pitch: Float = 0f,
+    val knockX: Float = 0f,
+    val knockY: Float = 0f,
+    val enterDeg: Float = 0f,
+    val exitDeg: Float = 0f,
+    val knockThreshold: Float = 0f,
+    val flat: Boolean = false,
+    val faceDown: Boolean = false,
+    val activeTilt: MotionGesture? = null
+)
+
+data class MotionDebugView(
+    val sample: MotionDebug = MotionDebug(),
+    val peakRoll: Float = 0f,
+    val peakPitch: Float = 0f,
+    val knockNow: Float = 0f,
+    val knockPeak: Float = 0f
+)
+
 /**
  * Erkennt Kippen und Anklopfen aus Beschleunigungswerten (m/s², Geräteachsen).
  * Funktioniert bei Display oben und unten. Das Gerät sollte ungefähr flach liegen.
  * Kippen: rechte Kante nach unten = rechts, obere Kante nach unten = vorn.
- * Anklopfen: Schlag gegen die linke Seite = links, gegen die rechte Seite = rechts.
+ * Anklopfen: Schlag gegen die linke/rechte/obere/untere Geräteseite.
  */
 class MotionGestureDetector(
     var sensitivity: Int = 1,
@@ -85,6 +162,9 @@ class MotionGestureDetector(
     private var candidate: MotionGesture? = null
     private var candidateSinceNs = 0L
     private var lastKnockNs: Long? = null
+
+    var lastDebug: MotionDebug = MotionDebug()
+        private set
 
     fun reset() {
         ready = false
@@ -155,13 +235,23 @@ class MotionGestureDetector(
 
         val calm = activeTilt == null && candidate == null && flat && abs(roll) < 10f && abs(pitch) < 10f
         val kx = hx * sideSign
-        val others = max(abs(hy), abs(hz))
+        val ky = hy * frontSign
+        val horizontal = abs(kx) >= abs(ky)
+        val primary = if (horizontal) abs(kx) else abs(ky)
+        val other = if (horizontal) max(abs(hy), abs(hz)) else max(abs(hx), abs(hz))
+        val threshold = KNOCK_MS2[level]
         val last = lastKnockNs
         val cooledDown = last == null || timeNs - last >= KNOCK_COOLDOWN_NS
-        if (calm && cooledDown && abs(kx) >= KNOCK_MS2[level] && abs(kx) >= 1.3f * others) {
+        if (calm && cooledDown && primary >= threshold && primary >= 1.3f * other) {
             lastKnockNs = timeNs
-            out += MotionSignal.Knock(if (kx > 0f) MotionGesture.KNOCK_LEFT else MotionGesture.KNOCK_RIGHT)
+            val gesture = if (horizontal) {
+                if (kx > 0f) MotionGesture.KNOCK_LEFT else MotionGesture.KNOCK_RIGHT
+            } else {
+                if (ky < 0f) MotionGesture.KNOCK_TOP else MotionGesture.KNOCK_BOTTOM
+            }
+            out += MotionSignal.Knock(gesture)
         }
+        lastDebug = MotionDebug(x, y, z, roll, pitch, kx, ky, enter, exit, threshold, flat, faceDown, activeTilt)
         return out
     }
 

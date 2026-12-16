@@ -15,6 +15,8 @@ object MotionControls {
     val testActive: StateFlow<Boolean> = _testActive.asStateFlow()
     private val _lastDetected = MutableStateFlow("")
     val lastDetected: StateFlow<String> = _lastDetected.asStateFlow()
+    private val _debug = MutableStateFlow<MotionDebugView?>(null)
+    val debug: StateFlow<MotionDebugView?> = _debug.asStateFlow()
 
     fun init(context: Context) {
         if (prefs != null) return
@@ -29,15 +31,22 @@ object MotionControls {
         prefs?.let { save(it, next) }
     }
 
-    fun resetToDefaults() = update { MotionConfig(enabled = it.enabled) }
+    fun resetToDefaults() = update { MotionConfig(enabled = it.enabled, confirmBeep = it.confirmBeep) }
+
+    fun applyLayout(layout: MotionLayout) = update { it.copy(layout = layout, actions = layout.actions) }
 
     fun setTestActive(active: Boolean) {
         _testActive.value = active
         _lastDetected.value = ""
+        _debug.value = null
     }
 
     fun report(text: String) {
         _lastDetected.value = text
+    }
+
+    fun publishDebug(view: MotionDebugView) {
+        _debug.value = view
     }
 
     private fun sanitize(value: MotionConfig) = value.copy(
@@ -53,6 +62,8 @@ object MotionControls {
             listenMs = p.getInt("listen_ms", 2000),
             sensitivity = p.getInt("sensitivity", 1),
             faceDownMode = FaceDownMode.byId(p.getString("face_down_mode", null)) ?: FaceDownMode.SIDES,
+            layout = MotionLayout.byId(p.getString("layout", null)) ?: MotionLayout.PORTRAIT,
+            confirmBeep = p.getBoolean("confirm_beep", true),
             actions = MotionGesture.entries.associateWith { gesture ->
                 MotionAction.byId(p.getString("action_${gesture.id}", null))
                     ?: MotionConfig.DEFAULT_ACTIONS.getValue(gesture)
@@ -67,6 +78,8 @@ object MotionControls {
             putInt("listen_ms", c.listenMs)
             putInt("sensitivity", c.sensitivity)
             putString("face_down_mode", c.faceDownMode.id)
+            putString("layout", c.layout.id)
+            putBoolean("confirm_beep", c.confirmBeep)
             MotionGesture.entries.forEach { putString("action_${it.id}", (c.actions[it] ?: MotionAction.NONE).id) }
         }.apply()
     }

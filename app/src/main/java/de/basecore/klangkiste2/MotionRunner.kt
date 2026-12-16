@@ -2,7 +2,9 @@ package de.basecore.klangkiste2
 
 import android.content.ComponentName
 import android.content.Context
+import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.ToneGenerator
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.session.MediaController
@@ -15,6 +17,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.LocalTime
+import kotlin.math.abs
+import kotlin.math.max
 
 /**
  * Setzt erkannte Bewegungen um. Im Testmodus wird nur die passende Ansage (MP3) abgespielt;
@@ -31,6 +35,13 @@ class MotionRunner(
     private var closed = false
     private var holdJob: Job? = null
     private var prompt: MediaPlayer? = null
+    private var peakRoll = 0f
+    private var peakRollAt = 0L
+    private var peakPitch = 0f
+    private var peakPitchAt = 0L
+    private var peakKnock = 0f
+    private var peakKnockAt = 0L
+    private var lastPublishNs = 0L
 
     fun start() {
         closed = false
@@ -42,7 +53,9 @@ class MotionRunner(
         val config = MotionControls.config.value
         detector.sensitivity = config.sensitivity
         detector.faceDownMode = config.faceDownMode
-        detector.onSample(x, y, z, timeNs).forEach(::handle)
+        val signals = detector.onSample(x, y, z, timeNs)
+        if (MotionControls.testActive.value) updateDebug(timeNs)
+        signals.forEach(::handle)
     }
 
     fun stopAll() {
@@ -50,6 +63,9 @@ class MotionRunner(
         holdJob = null
         releasePrompt()
         detector.reset()
+        peakRoll = 0f
+        peakPitch = 0f
+        peakKnock = 0f
     }
 
     fun close() {
@@ -57,6 +73,20 @@ class MotionRunner(
         stopAll()
         controller?.release()
         controller = null
+    }
+
+    private fun updateDebug(timeNs: Long) {
+        val d = detector.lastDebug
+        val roll = abs(d.roll)
+        val pitch = abs(d.pitch)
+        val knock = max(abs(d.knockX), abs(d.knockY))
+        if (roll >= peakRoll || timeNs - peakRollAt > HOLD_NS) { peakRoll = roll; peakRollAt = timeNs }
+        if (pitch >= peakPitch || timeNs - peakPitchAt > HOLD_NS) { peakPitch = pitch; peakPitchAt = timeNs }
+        if (knock >= peakKnock || timeNs - peakKnockAt > HOLD_NS) { peakKnock = knock; peakKnockAt = timeNs }
+        if (timeNs - lastPublishNs >= PUBLISH_NS) {
+            lastPublishNs = timeNs
+            MotionControls.publishDebug(MotionDebugView(d, peakRoll, peakPitch, knock, peakKnock))
+        }
     }
 
     private fun ensureController() {
@@ -82,8 +112,20 @@ class MotionRunner(
         val action = MotionControls.config.value.actions[signal.gesture] ?: MotionAction.NONE
         when (signal) {
             is MotionSignal.TiltEnd -> stopHold()
-            is MotionSignal.TiltStart -> if (testing) announce(signal.gesture, action) else startHold(action)
-            is MotionSignal.Knock -> if (testing) announce(signal.gesture, action) else runOnce(action)
+            is MotionSignal.TiltStart -> {
+                if (testing) announce(signal.gesture, action)
+                else {
+                    if (action != MotionAction.NONE) beep()
+                    startHold(action)
+                }
+            }
+            is MotionSignal.Knock -> {
+                if (testing) announce(signal.gesture, action)
+                else {
+                    if (action != MotionAction.NONE) beep()
+                    runOnce(action)
+                }
+            }
         }
     }
 
@@ -101,6 +143,19 @@ class MotionRunner(
         MotionAction.VOLUME_UP -> R.raw.lauter_stellen
         MotionAction.VOLUME_DOWN -> R.raw.leiser_stellen
         MotionAction.NONE -> null
+    }
+
+    private fun beep() {
+        if (!MotionControls.config.value.confirmBeep) return
+        runCatching {
+            val volume = (vm.settings.value.maxVolume.coerceIn(0f, 1f) * 80f).toInt().coerceAtLeast(10)
+            val generator = ToneGenerator(AudioManager.STREAM_MUSIC, volume)
+            generator.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
+            scope.launch {
+                delay(400L)
+                generator.release()
+            }
+        }
     }
 
     private fun startHold(action: MotionAction) {
@@ -196,5 +251,10 @@ class MotionRunner(
         val current = prompt
         prompt = null
         current?.release()
+    }
+
+    private companion object {
+        const val HOLD_NS = 2_000_000_000L
+        const val PUBLISH_NS = 100_000_000L
     }
 }
