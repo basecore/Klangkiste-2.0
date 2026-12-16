@@ -22,21 +22,30 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import de.basecore.klangkiste2.core.MotionControls
 import de.basecore.klangkiste2.ui.KlangKisteApp
 import de.basecore.klangkiste2.ui.KlangKisteTheme
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+
+private data class SensorNeed(val eco: Boolean, val motion: Boolean)
 
 class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback, SensorEventListener {
     private val viewModel: KlangKisteViewModel by viewModels()
     private var nfcAdapter: NfcAdapter? = null
     private lateinit var sensorManager: SensorManager
     private var accelerometer: Sensor? = null
+    private lateinit var motionRunner: MotionRunner
+    @Volatile private var motionActive = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        MotionControls.init(applicationContext)
+        motionRunner = MotionRunner(applicationContext, lifecycleScope, viewModel)
+        motionRunner.start()
         nfcAdapter = NfcAdapter.getDefaultAdapter(this)
         sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
         accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
@@ -45,11 +54,24 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback, SensorEvent
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                combine(viewModel.isChildMode, viewModel.settings) { child, prefs -> child && prefs.ecoMode }.collectLatest { active ->
-                    if (active && accelerometer != null) {
-                        sensorManager.registerListener(this@MainActivity, accelerometer, SensorManager.SENSOR_DELAY_NORMAL)
-                        try { awaitCancellation() } finally { sensorManager.unregisterListener(this@MainActivity) }
-                    } else sensorManager.unregisterListener(this@MainActivity)
+                combine(viewModel.isChildMode, viewModel.settings, MotionControls.config, MotionControls.testActive) { child, prefs, motion, test ->
+                    SensorNeed(eco = child && prefs.ecoMode, motion = (child && motion.enabled) || test)
+                }.distinctUntilChanged().collectLatest { need ->
+                    motionActive = false
+                    if ((need.eco || need.motion) && accelerometer != null) {
+                        motionRunner.stopAll()
+                        motionActive = need.motion
+                        val rate = if (need.motion) SensorManager.SENSOR_DELAY_GAME else SensorManager.SENSOR_DELAY_NORMAL
+                        sensorManager.registerListener(this@MainActivity, accelerometer, rate)
+                        try { awaitCancellation() } finally {
+                            motionActive = false
+                            sensorManager.unregisterListener(this@MainActivity)
+                            motionRunner.stopAll()
+                        }
+                    } else {
+                        sensorManager.unregisterListener(this@MainActivity)
+                        motionRunner.stopAll()
+                    }
                 }
             }
         }
@@ -62,7 +84,19 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback, SensorEvent
         val options = Bundle().apply { putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 250) }
         nfcAdapter?.enableReaderMode(this, this, NfcAdapter.FLAG_READER_NFC_A or NfcAdapter.FLAG_READER_NFC_B or NfcAdapter.FLAG_READER_NFC_F or NfcAdapter.FLAG_READER_NFC_V, options)
     }
-    override fun onPause() { readerActive = false; nfcAdapter?.disableReaderMode(this); sensorManager.unregisterListener(this); super.onPause() }
+    override fun onPause() {
+        readerActive = false
+        nfcAdapter?.disableReaderMode(this)
+        sensorManager.unregisterListener(this)
+        motionActive = false
+        MotionControls.setTestActive(false)
+        motionRunner.stopAll()
+        super.onPause()
+    }
+    override fun onDestroy() {
+        motionRunner.close()
+        super.onDestroy()
+    }
     override fun onTagDiscovered(tag: Tag) {
         val uid = tag.id.joinToString("") { "%02X".format(it) }
         runOnUiThread { viewModel.onNfcTag(uid) }
@@ -80,7 +114,10 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback, SensorEvent
         return readerActive
     }
     override fun onSensorChanged(event: SensorEvent?) {
-        if (event?.sensor?.type == Sensor.TYPE_ACCELEROMETER && event.values.size >= 3) viewModel.setFaceDown(event.values[2] < -8.0f)
+        if (event?.sensor?.type == Sensor.TYPE_ACCELEROMETER && event.values.size >= 3) {
+            viewModel.setFaceDown(event.values[2] < -8.0f)
+            if (motionActive) motionRunner.onSample(event.values[0], event.values[1], event.values[2], event.timestamp)
+        }
     }
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 }

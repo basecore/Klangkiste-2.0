@@ -145,6 +145,11 @@ internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity
                 VoicePromptsSection(vm)
             }
         }
+        item(key = "motion_controls") {
+            DashboardPanel("Bewegungs-Controls", Mint) {
+                MotionControlsSection()
+            }
+        }
         item(key = "nfc_behavior") {
             val nfcMode by vm.nfcMode.collectAsState()
             val stopOnRemove by vm.nfcStopOnRemove.collectAsState()
