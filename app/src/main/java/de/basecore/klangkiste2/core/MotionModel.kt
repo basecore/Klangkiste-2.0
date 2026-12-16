@@ -141,7 +141,18 @@ data class MotionDebugView(
     val peakRoll: Float = 0f,
     val peakPitch: Float = 0f,
     val knockNow: Float = 0f,
-    val knockPeak: Float = 0f
+    val knockPeak: Float = 0f,
+    val trace: List<MotionTracePoint> = emptyList()
+)
+
+const val MOTION_TRACE_NS = 8_000_000_000L
+
+data class MotionTracePoint(
+    val timeNs: Long,
+    val roll: Float,
+    val pitch: Float,
+    val knockX: Float,
+    val knockY: Float
 )
 
 /**

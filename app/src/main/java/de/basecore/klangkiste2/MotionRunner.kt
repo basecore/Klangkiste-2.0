@@ -2,9 +2,7 @@ package de.basecore.klangkiste2
 
 import android.content.ComponentName
 import android.content.Context
-import android.media.AudioManager
 import android.media.MediaPlayer
-import android.media.ToneGenerator
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.session.MediaController
@@ -42,6 +40,7 @@ class MotionRunner(
     private var peakKnock = 0f
     private var peakKnockAt = 0L
     private var lastPublishNs = 0L
+    private val trace = ArrayDeque<MotionTracePoint>()
 
     fun start() {
         closed = false
@@ -66,6 +65,8 @@ class MotionRunner(
         peakRoll = 0f
         peakPitch = 0f
         peakKnock = 0f
+        trace.clear()
+        lastPublishNs = 0L
     }
 
     fun close() {
@@ -77,6 +78,10 @@ class MotionRunner(
 
     private fun updateDebug(timeNs: Long) {
         val d = detector.lastDebug
+        trace.addLast(MotionTracePoint(timeNs, d.roll, d.pitch, d.knockX, -d.knockY))
+        while (trace.firstOrNull()?.let { timeNs - it.timeNs > MOTION_TRACE_NS } == true) {
+            trace.removeFirst()
+        }
         val roll = abs(d.roll)
         val pitch = abs(d.pitch)
         val knock = max(abs(d.knockX), abs(d.knockY))
@@ -85,7 +90,9 @@ class MotionRunner(
         if (knock >= peakKnock || timeNs - peakKnockAt > HOLD_NS) { peakKnock = knock; peakKnockAt = timeNs }
         if (timeNs - lastPublishNs >= PUBLISH_NS) {
             lastPublishNs = timeNs
-            MotionControls.publishDebug(MotionDebugView(d, peakRoll, peakPitch, knock, peakKnock))
+            MotionControls.publishDebug(
+                MotionDebugView(d, peakRoll, peakPitch, knock, peakKnock, trace.toList())
+            )
         }
     }
 
@@ -115,14 +122,14 @@ class MotionRunner(
             is MotionSignal.TiltStart -> {
                 if (testing) announce(signal.gesture, action)
                 else {
-                    if (action != MotionAction.NONE) beep()
+                    beep(action)
                     startHold(action)
                 }
             }
             is MotionSignal.Knock -> {
                 if (testing) announce(signal.gesture, action)
                 else {
-                    if (action != MotionAction.NONE) beep()
+                    beep(action)
                     runOnce(action)
                 }
             }
@@ -145,17 +152,18 @@ class MotionRunner(
         MotionAction.NONE -> null
     }
 
-    private fun beep() {
-        if (!MotionControls.config.value.confirmBeep) return
-        runCatching {
-            val volume = (vm.settings.value.maxVolume.coerceIn(0f, 1f) * 80f).toInt().coerceAtLeast(10)
-            val generator = ToneGenerator(AudioManager.STREAM_MUSIC, volume)
-            generator.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
-            scope.launch {
-                delay(400L)
-                generator.release()
-            }
+    private fun beep(action: MotionAction) {
+        if (!MotionControls.config.value.confirmBeep || vm.settings.value.maxVolume <= 0f) return
+        val resource = when (action) {
+            MotionAction.SEEK_FORWARD -> R.raw.motion_seek_forward
+            MotionAction.SEEK_BACK -> R.raw.motion_seek_back
+            MotionAction.VOLUME_UP -> R.raw.motion_volume_up
+            MotionAction.VOLUME_DOWN -> R.raw.motion_volume_down
+            MotionAction.NEXT_TRACK -> R.raw.motion_next_track
+            MotionAction.PREVIOUS_TRACK -> R.raw.motion_previous_track
+            MotionAction.NONE -> return
         }
+        playPrompt(resource)
     }
 
     private fun startHold(action: MotionAction) {

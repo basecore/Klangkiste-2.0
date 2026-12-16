@@ -97,6 +97,7 @@ fun MotionControlsSection() {
         MotionNote("Test aktiv: Kippen oder Anklopfen spielt nur die passende Ansage ab. Das Hörbuch wird nicht verändert.")
         Text(last.ifBlank { "Noch keine Bewegung erkannt." }, style = MaterialTheme.typography.bodyMedium)
         SensorPanel(debug)
+        debug?.let { MotionTraceCharts(it) }
     } else {
         MotionNote("Im Testmodus sagt die Stimme, welche Aktion erkannt wurde, und es werden Sensorwerte samt Schwellen angezeigt.")
     }
@@ -142,7 +143,7 @@ private fun ThresholdMeter(title: String, current: Float, peak: Float, threshold
         modifier = Modifier.fillMaxWidth(),
         color = if (reached) MotionGreen else MotionAmber
     )
-    MotionNote(if (reached) "Schwelle erreicht: würde auslösen." else "Unter der Schwelle: würde nicht auslösen.")
+    MotionNote(if (reached) "Schwelle erreicht. Ob die Geste erkannt wurde, steht oben." else "Spitzenwert unter der Schwelle.")
 }
 
 private fun fmt(value: Float): String = "%.1f".format(value)
