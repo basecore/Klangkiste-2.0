@@ -98,9 +98,9 @@ class MotionGestureDetectorTest {
     }
 
     @Test fun layoutPresetsMapKnocksToTrackChanges() {
-        assertEquals(MotionAction.NEXT_TRACK, MotionLayout.PORTRAIT.actions[MotionGesture.KNOCK_RIGHT])
-        assertEquals(MotionAction.NEXT_TRACK, MotionLayout.LANDSCAPE_TOP_RIGHT.actions[MotionGesture.KNOCK_TOP])
-        assertEquals(MotionAction.NEXT_TRACK, MotionLayout.LANDSCAPE_TOP_LEFT.actions[MotionGesture.KNOCK_BOTTOM])
+        assertEquals(MotionAction.NEXT_TRACK, MotionLayout.PORTRAIT.actions[MotionGesture.KNOCK_LEFT])
+        assertEquals(MotionAction.NEXT_TRACK, MotionLayout.LANDSCAPE_TOP_RIGHT.actions[MotionGesture.KNOCK_BOTTOM])
+        assertEquals(MotionAction.NEXT_TRACK, MotionLayout.LANDSCAPE_TOP_LEFT.actions[MotionGesture.KNOCK_TOP])
         MotionLayout.entries.forEach { layout ->
             assertEquals(MotionGesture.entries.size, layout.actions.size)
         }

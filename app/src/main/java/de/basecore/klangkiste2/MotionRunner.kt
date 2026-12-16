@@ -121,17 +121,11 @@ class MotionRunner(
             is MotionSignal.TiltEnd -> stopHold()
             is MotionSignal.TiltStart -> {
                 if (testing) announce(signal.gesture, action)
-                else {
-                    beep(action)
-                    startHold(action)
-                }
+                else startHold(action)
             }
             is MotionSignal.Knock -> {
                 if (testing) announce(signal.gesture, action)
-                else {
-                    beep(action)
-                    runOnce(action)
-                }
+                else runOnce(action)
             }
         }
     }
@@ -174,7 +168,7 @@ class MotionRunner(
                 holdJob = scope.launch {
                     while (isActive) {
                         val config = MotionControls.config.value
-                        seekBy(sign * config.seekStepSeconds * 1000L)
+                        seekStep(sign * config.seekStepSeconds * 1000L, action)
                         delay(config.listenMs.toLong())
                     }
                 }
@@ -183,13 +177,12 @@ class MotionRunner(
                 val sign = if (action == MotionAction.VOLUME_UP) 1f else -1f
                 holdJob = scope.launch {
                     while (isActive) {
-                        vm.adjustVolume(sign * 0.05f)
+                        volumeStep(sign * 0.05f, action)
                         delay(350L)
                     }
                 }
             }
-            MotionAction.NEXT_TRACK -> vm.nextFileOrCue()
-            MotionAction.PREVIOUS_TRACK -> previousTrack()
+            MotionAction.NEXT_TRACK, MotionAction.PREVIOUS_TRACK -> trackStep(action)
             MotionAction.NONE -> Unit
         }
     }
@@ -197,14 +190,28 @@ class MotionRunner(
     private fun runOnce(action: MotionAction) {
         val step = MotionControls.config.value.seekStepSeconds * 1000L
         when (action) {
-            MotionAction.SEEK_FORWARD -> seekBy(step)
-            MotionAction.SEEK_BACK -> seekBy(-step)
-            MotionAction.VOLUME_UP -> vm.adjustVolume(0.1f)
-            MotionAction.VOLUME_DOWN -> vm.adjustVolume(-0.1f)
-            MotionAction.NEXT_TRACK -> vm.nextFileOrCue()
-            MotionAction.PREVIOUS_TRACK -> previousTrack()
+            MotionAction.SEEK_FORWARD -> seekStep(step, action)
+            MotionAction.SEEK_BACK -> seekStep(-step, action)
+            MotionAction.VOLUME_UP -> volumeStep(0.1f, action)
+            MotionAction.VOLUME_DOWN -> volumeStep(-0.1f, action)
+            MotionAction.NEXT_TRACK, MotionAction.PREVIOUS_TRACK -> trackStep(action)
             MotionAction.NONE -> Unit
         }
+    }
+
+    private fun seekStep(deltaMs: Long, action: MotionAction) {
+        if (seekBy(deltaMs)) beep(action)
+    }
+
+    private fun volumeStep(delta: Float, action: MotionAction) {
+        val before = vm.volume.value
+        vm.adjustVolume(delta)
+        if (vm.volume.value != before) beep(action)
+    }
+
+    private fun trackStep(action: MotionAction) {
+        beep(action)
+        if (action == MotionAction.NEXT_TRACK) vm.nextFileOrCue() else previousTrack()
     }
 
     private fun stopHold() {
@@ -212,9 +219,9 @@ class MotionRunner(
         holdJob = null
     }
 
-    private fun seekBy(deltaMs: Long) {
-        val c = controller ?: run { ensureController(); return }
-        if (c.mediaItemCount == 0 || !c.playWhenReady) return
+    private fun seekBy(deltaMs: Long): Boolean {
+        val c = controller ?: run { ensureController(); return false }
+        if (c.mediaItemCount == 0 || !c.playWhenReady) return false
         val duration = c.duration.takeIf { it != C.TIME_UNSET && it > 0 }
         val target = c.currentPosition + deltaMs
         when {
@@ -223,6 +230,7 @@ class MotionRunner(
                 if (c.hasNextMediaItem()) c.seekToNextMediaItem() else c.seekTo((duration - 1000L).coerceAtLeast(0L))
             else -> c.seekTo(target)
         }
+        return true
     }
 
     private fun previousTrack() {

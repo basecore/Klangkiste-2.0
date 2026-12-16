@@ -57,36 +57,36 @@ enum class MotionLayout(
             MotionGesture.TILT_LEFT to MotionAction.SEEK_BACK,
             MotionGesture.TILT_FORWARD to MotionAction.VOLUME_DOWN,
             MotionGesture.TILT_BACK to MotionAction.VOLUME_UP,
-            MotionGesture.KNOCK_RIGHT to MotionAction.NEXT_TRACK,
-            MotionGesture.KNOCK_LEFT to MotionAction.PREVIOUS_TRACK,
+            MotionGesture.KNOCK_RIGHT to MotionAction.PREVIOUS_TRACK,
+            MotionGesture.KNOCK_LEFT to MotionAction.NEXT_TRACK,
             MotionGesture.KNOCK_TOP to MotionAction.NONE,
             MotionGesture.KNOCK_BOTTOM to MotionAction.NONE
         )
     ),
     LANDSCAPE_TOP_RIGHT(
         "landscape_top_right", "Querformat, Oberkante rechts",
-        "Handy um 90° gedreht, die Oberkante zeigt zu dir nach rechts. Zur Seite kippen spult, Anklopfen an der Oberkante springt vor, an der Unterkante zurück.",
+        "Handy um 90° gedreht, die Oberkante zeigt zu dir nach rechts. Zur Seite kippen spult, Anklopfen an der Unterkante springt vor, an der Oberkante zurück.",
         mapOf(
             MotionGesture.TILT_FORWARD to MotionAction.SEEK_FORWARD,
             MotionGesture.TILT_BACK to MotionAction.SEEK_BACK,
             MotionGesture.TILT_RIGHT to MotionAction.VOLUME_UP,
             MotionGesture.TILT_LEFT to MotionAction.VOLUME_DOWN,
-            MotionGesture.KNOCK_TOP to MotionAction.NEXT_TRACK,
-            MotionGesture.KNOCK_BOTTOM to MotionAction.PREVIOUS_TRACK,
+            MotionGesture.KNOCK_TOP to MotionAction.PREVIOUS_TRACK,
+            MotionGesture.KNOCK_BOTTOM to MotionAction.NEXT_TRACK,
             MotionGesture.KNOCK_LEFT to MotionAction.NONE,
             MotionGesture.KNOCK_RIGHT to MotionAction.NONE
         )
     ),
     LANDSCAPE_TOP_LEFT(
         "landscape_top_left", "Querformat, Oberkante links",
-        "Handy um 90° gedreht, die Oberkante zeigt zu dir nach links. Zur Seite kippen spult, Anklopfen an der Unterkante springt vor, an der Oberkante zurück.",
+        "Handy um 90° gedreht, die Oberkante zeigt zu dir nach links. Zur Seite kippen spult, Anklopfen an der Oberkante springt vor, an der Unterkante zurück.",
         mapOf(
             MotionGesture.TILT_BACK to MotionAction.SEEK_FORWARD,
             MotionGesture.TILT_FORWARD to MotionAction.SEEK_BACK,
             MotionGesture.TILT_LEFT to MotionAction.VOLUME_UP,
             MotionGesture.TILT_RIGHT to MotionAction.VOLUME_DOWN,
-            MotionGesture.KNOCK_BOTTOM to MotionAction.NEXT_TRACK,
-            MotionGesture.KNOCK_TOP to MotionAction.PREVIOUS_TRACK,
+            MotionGesture.KNOCK_BOTTOM to MotionAction.PREVIOUS_TRACK,
+            MotionGesture.KNOCK_TOP to MotionAction.NEXT_TRACK,
             MotionGesture.KNOCK_LEFT to MotionAction.NONE,
             MotionGesture.KNOCK_RIGHT to MotionAction.NONE
         )
