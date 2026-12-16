@@ -76,7 +76,7 @@ internal fun SettingsScreen(vm: KlangKisteViewModel, settings: AppSettingsEntity
         KidThemeEditor(
             active = activeTheme,
             onApply = { theme ->
-                vm.updateSettings { it.copy(themeJson = theme?.let(ThemeCodec::serialize) ?: "") }
+                vm.updateSettings { it.copy(themeJson = theme?.takeUnless(ThemeCodec::isStandard)?.let(ThemeCodec::serialize) ?: "") }
             },
             onDismiss = { showThemeEditor = false }
         )
