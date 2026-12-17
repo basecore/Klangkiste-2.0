@@ -42,7 +42,10 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
  fun scanFolder(treeUri:Uri,smart:Boolean){scope.launch{
   message("Ordner wird eingelesen …")
   runCatching{app.contentResolver.takePersistableUriPermission(treeUri,Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)}
-  val docs=withContext(Dispatchers.IO){walkTree(treeUri)}
+  val (folderName, docs)=withContext(Dispatchers.IO){
+   val name=runCatching{DocumentFile.fromTreeUri(app,treeUri)?.name}.getOrNull()
+   (name?.trim()?.takeIf{it.isNotBlank()} ?: "Importordner") to walkTree(treeUri)
+  }
   val audio=docs.filter{it.name.substringAfterLast('.',"").lowercase() in audioExt}
   if(audio.isEmpty()){message("Keine unterstützten Audiodateien gefunden. Wähle einen Ordner mit MP3-, M4A-, OGG-, WAV-, FLAC-, AAC- oder TAF-Dateien.");return@launch}
   val metadataDoc=docs.firstOrNull{it.name.equals("klangkiste.json",true)||it.name.lowercase().startsWith("klangkiste")&&it.name.endsWith(".json",true)}
@@ -60,7 +63,8 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
    val cover=coverName?.let{n->images.firstOrNull{it.name==n}}
    val cue=docs.firstOrNull{it.parentPath()==parent&&it.name.substringAfterLast('.',"").equals("cue",true)}
    val old=metadata?.tracks?.firstOrNull{it.name.equals(title,true)}
-   ImportCandidate(title=title,audioFiles=ordered,cover=cover,cue=cue,description=old?.description?:"",ageRecommendation=old?.age,genre=old?.genre?:"Hörspiel",runtimeMinutes=old?.runtime,tags=old?.tags?:emptyList(),expectedAudioNames=ordered.map{it.name},coverFileName=cover?.name,legacyTagId=old?.tagId)
+   ImportCandidate(title=title,audioFiles=ordered,cover=cover,cue=cue,description=old?.description?:"",ageRecommendation=old?.age,genre=old?.genre?:"Hörspiel",runtimeMinutes=old?.runtime,tags=old?.tags?:emptyList(),expectedAudioNames=ordered.map{it.name},coverFileName=cover?.name,legacyTagId=old?.tagId,
+    sourceFolderName=folderName,fromFolderRoot=parent.isBlank())
   }
   message("${_candidates.value.size} Importkandidaten gefunden.")
  }}
@@ -113,7 +117,16 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
     val cueJson=if (tafChapters.isNotEmpty()) JSONArray(tafChapters.mapIndexed { i, ms -> JSONObject().put("title", "Kapitel ${i + 1}").put("time", ms / 1000.0) }).toString() else cueText?.let{JSONArray(CueParser.parse(it).map{ch->JSONObject().put("title",ch.title).put("time",ch.timeSeconds)}).toString()}
     val expected=c.expectedAudioNames.ifEmpty{c.audioFiles.map{it.name}}
     val track=TrackEntity(id=id,title=c.title,description=c.description,ageRecommendation=c.ageRecommendation,genre=c.genre,runtimeMinutes=c.runtimeMinutes,tagsCsv=c.tags.joinToString("|"),coverUri=coverUri,coverFileName=c.coverFileName?:c.cover?.name,expectedAudioNamesJson=JSONArray(expected).toString(),cueJson=cueJson,remoteAudioUrl=c.remoteAudioUrl,legacyTagId=c.legacyTagId)
-    db.withTransaction{db.trackDao().upsert(track);if(parts.isNotEmpty()){db.audioPartDao().deleteForTrack(id);db.audioPartDao().upsertAll(parts)};c.legacyTagId?.takeIf{isRealTagId(it)}?.let{db.nfcTagDao().upsert(NfcTagEntity(it,id))}}
+    db.withTransaction{
+     val previousAreas=db.trackDao().get(id)?.tagsCsv.orEmpty().split('|')
+      .map(String::trim).filter{it.startsWith("Bereich:",ignoreCase=true)}
+     val mergedTags=(previousAreas+c.tags+listOfNotNull(c.importAreaTag))
+      .filter{it.isNotBlank()}
+      .distinctBy{if(it.trim().startsWith("Bereich:",ignoreCase=true)) it.trim().lowercase() else it}
+     db.trackDao().upsert(track.copy(tagsCsv=mergedTags.joinToString("|")))
+     if(parts.isNotEmpty()){db.audioPartDao().deleteForTrack(id);db.audioPartDao().upsertAll(parts)}
+     c.legacyTagId?.takeIf{isRealTagId(it)}?.let{db.nfcTagDao().upsert(NfcTagEntity(it,id))}
+    }
     count++
    }
    _candidates.value=emptyList();message("$count Hörspiele importiert.")

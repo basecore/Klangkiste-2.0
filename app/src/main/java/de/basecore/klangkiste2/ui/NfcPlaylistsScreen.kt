@@ -323,7 +323,9 @@ private fun NfcPlaylistCard(
                 TextButton(onClick = onAdd) { Text("Hinzufügen") }
                 TextButton(onClick = onAssignNfc) { Text("NFC") }
                 TextButton(onClick = onRename) { Icon(Icons.Outlined.Edit, contentDescription = "Bearbeiten") }
-                TextButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, contentDescription = "Löschen") }
+            }
+            TextButton(onClick = onDelete) {
+                Text("Playlist löschen…")
             }
             playlistItems.forEachIndexed { index, item ->
                 key(item.trackId) {

@@ -19,5 +19,8 @@ data class ImportCandidate(
     val remoteAudioUrl: String? = null,
     val remoteCoverUrl: String? = null,
     val remoteCueUrl: String? = null,
-    val selected: Boolean = true
+    val selected: Boolean = true,
+    val sourceFolderName: String? = null,
+    val fromFolderRoot: Boolean = false,
+    val importAreaTag: String? = null
 )
