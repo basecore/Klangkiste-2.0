@@ -205,7 +205,7 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
             }
         }
     }
-    if (candidates.isNotEmpty()) ImportPreview(candidates, settings.storageMode == "copy", vm::clearCandidates, vm::toggleCandidate) { items, copy -> vm.importCandidates(items, copy) }
+    if (candidates.isNotEmpty()) ImportPreview(candidates, settings.storageMode == "copy", knownAreas, vm::clearCandidates, vm::toggleCandidate) { items, copy -> vm.importCandidates(items, copy) }
     tracks.firstOrNull { it.track.id == editId }?.let { item ->
         EditTrack(item, knownAreas, { editId = null }) { edited, cover, remove, areas ->
             media.saveTrack(edited, cover, remove, areas, vm::showMessage); editId = null
@@ -394,13 +394,54 @@ private fun validArea(name: String) = name.isNotBlank() && name.length <= 60 && 
     OutlinedButton(onClick = run, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) { Text(title) }
 }
 
-@Composable private fun ImportPreview(items: List<ImportCandidate>, defaultCopy: Boolean, close: () -> Unit, toggle: (String) -> Unit, submit: (List<ImportCandidate>, Boolean) -> Unit) {
+@Composable private fun ImportPreview(items: List<ImportCandidate>, defaultCopy: Boolean, knownAreas: List<String>, close: () -> Unit, toggle: (String) -> Unit, submit: (List<ImportCandidate>, Boolean) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }; var min by rememberSaveable { mutableStateOf("") }; var max by rememberSaveable { mutableStateOf("") }
     var copy by rememberSaveable { mutableStateOf(defaultCopy) }
+    val folder = items.firstOrNull()?.sourceFolderName
+    val sessionId = items.firstOrNull()?.id
+    var areaOpen by rememberSaveable(sessionId) { mutableStateOf(false) }
+    var areaName by rememberSaveable(sessionId) { mutableStateOf("") }
+    var includeSubfolders by rememberSaveable(sessionId) { mutableStateOf(true) }
+    var assignArea by rememberSaveable(sessionId) { mutableStateOf(false) }
     val low = min.toIntOrNull(); val high = max.toIntOrNull()
     val invalid = (min.isNotEmpty() && low == null) || (max.isNotEmpty() && high == null) || (low != null && high != null && low > high)
     val visible = if (invalid) emptyList() else items.filter { ImportFilter.matches("${it.title} ${it.description}", it.ageRecommendation, query, low, high) }
     val selected = items.filter { it.selected }
+    fun eligible(item: ImportCandidate) =
+        item.sourceFolderName != null && (includeSubfolders || item.fromFolderRoot)
+    val areaCount = selected.count { eligible(it) }
+    val resolvedArea = knownAreas.firstOrNull { it.equals(areaName.trim(), ignoreCase = true) } ?: areaName.trim()
+    if (areaOpen && folder != null) {
+        AlertDialog(
+            onDismissRequest = { areaOpen = false },
+            title = { Text("Bereich für Ordnerimport") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(areaName, { areaName = it }, singleLine = true, label = { Text("Bereichsname") })
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(includeSubfolders, { includeSubfolders = it })
+                        Text("Mit Unterordnern")
+                    }
+                    Text("$areaCount ausgewählte Hörbücher werden zugeordnet. Die Dateiauswahl bleibt unverändert.")
+                    if (knownAreas.isNotEmpty()) {
+                        Text("Oder vorhandenen Bereich wählen:")
+                        LazyColumn(Modifier.heightIn(max = 120.dp)) {
+                            listItems(knownAreas) { label -> TextButton(onClick = { areaName = label }) { Text(label) } }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { assignArea = true; areaOpen = false }, enabled = validArea(resolvedArea) && areaCount > 0) {
+                    Text("Übernehmen")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { assignArea = false; areaOpen = false }) { Text("Ohne Bereich") }
+            }
+        )
+        return
+    }
     AlertDialog(onDismissRequest = close, title = { Text("Import-Auswahl") }, text = {
         Column(Modifier.fillMaxWidth().heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Suche (−Begriff ausschließen)") }, singleLine = true)
@@ -421,8 +462,24 @@ private fun validArea(name: String) = name.isNotBlank() && name.length <= 60 && 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Switch(copy, { copy = it }); Text(if (copy) "Dateien kopieren" else "Dateien verknüpfen")
             }
+            if (folder != null) {
+                TextButton(onClick = {
+                    if (areaName.isBlank()) areaName = folder.takeIf { validArea(it) }.orEmpty()
+                    areaOpen = true
+                }) {
+                    Text(if (assignArea) "Bereich: $resolvedArea ($areaCount)" else "Bereich zuweisen…", maxLines = 1)
+                }
+            }
         }
-    }, confirmButton = { Button(enabled = selected.isNotEmpty() && !invalid, onClick = { submit(selected, copy) }) { Text("${selected.size} importieren") } }, dismissButton = { TextButton(onClick = close) { Text("Abbrechen") } })
+    }, confirmButton = {
+        Button(enabled = selected.isNotEmpty() && !invalid, onClick = {
+            val assignTag = if (assignArea && validArea(resolvedArea)) AREA_TAG_PREFIX + resolvedArea else null
+            submit(selected.map { candidate ->
+                if (assignTag != null && eligible(candidate)) candidate.copy(importAreaTag = assignTag)
+                else candidate
+            }, copy)
+        }) { Text("${selected.size} importieren") }
+    }, dismissButton = { TextButton(onClick = close) { Text("Abbrechen") } })
 }
 
 @OptIn(ExperimentalLayoutApi::class)
