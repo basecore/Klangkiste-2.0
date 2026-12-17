@@ -44,6 +44,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.room.withTransaction
 import de.basecore.klangkiste2.KlangKisteViewModel
 import de.basecore.klangkiste2.StorageOverview
+import de.basecore.klangkiste2.core.AreaSuggestionInput
+import de.basecore.klangkiste2.core.AreaSuggestions
 import de.basecore.klangkiste2.core.ImportFilter
 import de.basecore.klangkiste2.core.StorageFormatting
 import de.basecore.klangkiste2.data.*
@@ -88,6 +90,7 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var deleteIds by remember { mutableStateOf<Set<String>?>(null) }
     var areaDialog by remember { mutableStateOf(false) }
+    var suggestionsOpen by remember { mutableStateOf(false) }
     var playlistAssignDialog by remember { mutableStateOf(false) }
     var clear by remember { mutableStateOf(false) }
     val allIds = remember(tracks) { tracks.map { it.track.id }.toSet() }
@@ -113,6 +116,8 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
                     AdminAction("Dateien auswählen") { loose.launch(arrayOf("*/*")) }
                     AdminAction("OHRKA installieren", vm::installOhrkaCatalog)
                     AdminAction("Online-Beispiele laden", vm::loadOnlineExamples)
+                    AdminAction("Bereichsvorschläge prüfen") { suggestionsOpen = true }
+                    ImportHint("Schlägt Bereiche für Hörspiele mit gemeinsamem Serien- oder Titelnamen vor. Nichts wird ohne deine Auswahl zugeordnet.")
                 }
                 AdminSection("Playlists", section == "playlists", { section = if (section == "playlists") "" else "playlists" }) {
                     NfcPlaylistsScreen(vm, tracks, compact = true)
@@ -213,6 +218,15 @@ fun AdminScreen(vm: KlangKisteViewModel, tracks: List<TrackWithAudio>, onPinApp:
     }
     if (areaDialog) AreaDialog(knownAreas, selectedIds.size, { areaDialog = false }) { name ->
         media.assignArea(selectedIds, name, vm::showMessage); areaDialog = false; finishSelection()
+    }
+    if (suggestionsOpen) {
+        val suggestions = remember(tracks) {
+            AreaSuggestions.suggest(tracks.map { AreaSuggestionInput(it.track.id, it.track.title, it.track.libraryAreas()) }, knownAreas)
+        }
+        AreaSuggestionsDialog(suggestions, { suggestionsOpen = false }) { accepted ->
+            accepted.forEach { media.assignArea(it.trackIds.toSet(), it.name, vm::showMessage) }
+            suggestionsOpen = false
+        }
     }
     deleteIds?.let { ids ->
         val title = if (ids.size == 1) "Hörspiel löschen?" else "${ids.size} Hörspiele löschen?"
