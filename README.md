@@ -1,6 +1,6 @@
 # KlangKiste 2.0
 
-[![APK herunterladen – Vorschau 10](https://img.shields.io/badge/APK-Vorschau%2010-2ea44f)](https://github.com/basecore/Klangkiste-2.0/releases/download/v2.0.0-preview.10/KlangKiste-2.0.0-preview.10-debug.apk) [![Android Debug APK](https://github.com/basecore/Klangkiste-2.0/actions/workflows/android-debug.yml/badge.svg?branch=main)](https://github.com/basecore/Klangkiste-2.0/actions/workflows/android-debug.yml) ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-orange) ![NFC optional](https://img.shields.io/badge/NFC-optional-blue) ![KI-generiert](https://img.shields.io/badge/Code-KI--generiert-purple)
+[![APK herunterladen – Vorschau 11](https://img.shields.io/badge/APK-Vorschau%2011-2ea44f)](https://github.com/basecore/Klangkiste-2.0/releases/download/v2.0.0-preview.11/KlangKiste-2.0.0-preview.11-debug.apk) [![Android Debug APK](https://github.com/basecore/Klangkiste-2.0/actions/workflows/android-debug.yml/badge.svg?branch=main)](https://github.com/basecore/Klangkiste-2.0/actions/workflows/android-debug.yml) ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-orange) ![NFC optional](https://img.shields.io/badge/NFC-optional-blue) ![KI-generiert](https://img.shields.io/badge/Code-KI--generiert-purple)
 
 **Aus einem alten Android-Smartphone wird eine Hörbox für Kinder.** Ähnlich wie bei der MuPiBox kann eine Karte oder ein NFC-Sticker ein Hörspiel starten. Das Smartphone übernimmt Anzeige, Akku, Lautsprecher und – sofern vorhanden – den NFC-Leser. Kein Raspberry Pi, kein externer NFC-Leser und kein zusätzlicher Lautsprecher nötig. Ohne NFC lässt sich die Bibliothek über den Bildschirm bedienen.
 
@@ -25,16 +25,16 @@ Falls die Sprachausgabe später erweitert wird, kann diese Standardzuordnung ang
 
 ## APK herunterladen
 
-1. Lade die [Debug-APK für Vorschau 10 direkt herunter](https://github.com/basecore/Klangkiste-2.0/releases/download/v2.0.0-preview.10/KlangKiste-2.0.0-preview.10-debug.apk). Die Datei `KlangKiste-2.0.0-preview.10-debug.apk` liegt auch unter **Assets** auf der [Release-Seite](https://github.com/basecore/Klangkiste-2.0/releases/tag/v2.0.0-preview.10). Die automatisch erzeugten Quellcode-Archive sind keine Installationsdateien.
-2. Vorschau 10 ist ein Pre-release zum Testen. Die [veröffentlichten Versionshinweise](https://github.com/basecore/Klangkiste-2.0/releases/tag/v2.0.0-preview.10) beschreiben den TAF-Import mit Kapiteln und Cover-Zuordnung, die neuen NFC-Funktionen sowie den Build-Nachweis. Frühere Vorschauen findest du unter [GitHub Releases](https://github.com/basecore/Klangkiste-2.0/releases).
+1. Lade die [Debug-APK für Vorschau 11 direkt herunter](https://github.com/basecore/Klangkiste-2.0/releases/download/v2.0.0-preview.11/KlangKiste-2.0.0-preview.11-debug.apk). Die Datei `KlangKiste-2.0.0-preview.11-debug.apk` liegt auch unter **Assets** auf der [Release-Seite](https://github.com/basecore/Klangkiste-2.0/releases/tag/v2.0.0-preview.11); die Prüfsumme liegt als `.sha256`-Datei bei. Die automatisch erzeugten Quellcode-Archive sind keine Installationsdateien.
+2. Vorschau 11 ist ein Pre-release zum Testen. Die [veröffentlichten Versionshinweise](https://github.com/basecore/Klangkiste-2.0/releases/tag/v2.0.0-preview.11) beschreiben die Bewegungssteuerung, die Bereichszuordnung beim Ordnerimport, die Bereichsvorschläge, das Löschen von Playlists sowie den Build-Nachweis. Ein Gerätetest dieses APK-Builds ist dort noch nicht bestätigt. Frühere Vorschauen findest du unter [GitHub Releases](https://github.com/basecore/Klangkiste-2.0/releases).
 3. Öffne die APK auf dem Gerät. Erlaube bei Bedarf die Installation aus dieser Quelle nur der dafür verwendeten vertrauenswürdigen App.
 4. Vor dem Wechsel von einer Debug-Vorschau auf eine anders signierte APK: JSON exportieren und Audiodateien separat sichern. Bei abweichender Signatur ist kein direktes Update möglich. Eine Deinstallation löscht die App-Daten, auch intern kopierte Medien. Hinweise: [Datenmigration](docs/DATA-MIGRATION.md).
 
 Voraussetzungen: Android 8.0 (API 26) oder neuer; Zielversion Android 15 (API 35). Die Mindestversion ist keine Garantie für jedes Gerätemodell. NFC ist optional; dafür brauchst du ein Gerät mit aktiviertem NFC und einen passenden Tag.
 
-### Neu seit Vorschau 10 (für Vorschau 11 vorgesehen)
+### Neu in Vorschau 11 (seit Vorschau 10)
 
-Diese Änderungen sind in `main` enthalten, stecken aber erst in der APK, sobald der Pre-release Vorschau 11 veröffentlicht ist. Details stehen in den [Versionshinweisen für Vorschau 11](docs/RELEASE-NOTES-v2.0.0-preview.11.md).
+Diese Änderungen stecken in der APK von Vorschau 11. Details stehen in den [Versionshinweisen für Vorschau 11](docs/RELEASE-NOTES-v2.0.0-preview.11.md).
 
 - **Bewegungssteuerung:** Spulen, Pause, Titelwechsel und Lautstärke per Kippen und Anklopfen, mit Testmodus ([#71](https://github.com/basecore/Klangkiste-2.0/pull/71)).
 - **Bereich beim Ordnerimport:** Beim Import optional einen Bereich zuweisen, mit oder ohne Unterordner ([#77](https://github.com/basecore/Klangkiste-2.0/pull/77)).
@@ -144,11 +144,11 @@ Lokal vorliegende TeddyCloud-TAF-Dateien lassen sich mit Kapitelmarken importier
 
 ### Umgesetzt: Bewegungssteuerung
 
-Kippen und Anklopfen steuern Spulen, Hörpause, Titelwechsel und Lautstärke; ein Testmodus zeigt Sensorwerte, Schwellen und einen 8-Sekunden-Verlauf. Die Einstellungen liegen in SharedPreferences, es gibt keine Datenbankänderung. Die Funktion ist mit [PR #71](https://github.com/basecore/Klangkiste-2.0/pull/71) in `main` übernommen und für **v2.0.0-preview.11** vorgesehen.
+Kippen und Anklopfen steuern Spulen, Hörpause, Titelwechsel und Lautstärke; ein Testmodus zeigt Sensorwerte, Schwellen und einen 8-Sekunden-Verlauf. Die Einstellungen liegen in SharedPreferences, es gibt keine Datenbankänderung. Die Funktion ist mit [PR #71](https://github.com/basecore/Klangkiste-2.0/pull/71) in `main` übernommen und in **v2.0.0-preview.11** enthalten.
 
 ### Umgesetzt: Bereiche und Playlists
 
-Beim Ordnerimport lässt sich optional ein Bereich zuweisen ([PR #77](https://github.com/basecore/Klangkiste-2.0/pull/77)); „Bereichsvorschläge prüfen“ schlägt Bereiche für Titel mit gemeinsamem Serien- oder Titelnamen vor ([PR #78](https://github.com/basecore/Klangkiste-2.0/pull/78)). „Playlist löschen…“ ist eine eigene, sichtbare Aktion. Beides ist für **v2.0.0-preview.11** vorgesehen.
+Beim Ordnerimport lässt sich optional ein Bereich zuweisen ([PR #77](https://github.com/basecore/Klangkiste-2.0/pull/77)); „Bereichsvorschläge prüfen“ schlägt Bereiche für Titel mit gemeinsamem Serien- oder Titelnamen vor ([PR #78](https://github.com/basecore/Klangkiste-2.0/pull/78)). „Playlist löschen…“ ist eine eigene, sichtbare Aktion. Beides ist in **v2.0.0-preview.11** enthalten.
 
 Die folgenden Ideen sind noch nicht umgesetzt. Reihenfolge und Machbarkeit sind offen; externe Integrationen hängen von kompatibler Hardware, verfügbaren Schnittstellen und den jeweiligen Nutzungsbedingungen ab.
 
