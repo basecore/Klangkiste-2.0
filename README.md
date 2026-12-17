@@ -32,6 +32,17 @@ Falls die Sprachausgabe später erweitert wird, kann diese Standardzuordnung ang
 
 Voraussetzungen: Android 8.0 (API 26) oder neuer; Zielversion Android 15 (API 35). Die Mindestversion ist keine Garantie für jedes Gerätemodell. NFC ist optional; dafür brauchst du ein Gerät mit aktiviertem NFC und einen passenden Tag.
 
+### Neu seit Vorschau 10 (für Vorschau 11 vorgesehen)
+
+Diese Änderungen sind in `main` enthalten, stecken aber erst in der APK, sobald der Pre-release Vorschau 11 veröffentlicht ist. Details stehen in den [Versionshinweisen für Vorschau 11](docs/RELEASE-NOTES-v2.0.0-preview.11.md).
+
+- **Bewegungssteuerung:** Spulen, Pause, Titelwechsel und Lautstärke per Kippen und Anklopfen, mit Testmodus ([#71](https://github.com/basecore/Klangkiste-2.0/pull/71)).
+- **Bereich beim Ordnerimport:** Beim Import optional einen Bereich zuweisen, mit oder ohne Unterordner ([#77](https://github.com/basecore/Klangkiste-2.0/pull/77)).
+- **Bereichsvorschläge:** Die Bibliothek nach gemeinsamen Serien- oder Titelnamen prüfen und Bereiche nach Bestätigung zuordnen ([#78](https://github.com/basecore/Klangkiste-2.0/pull/78)).
+- **Playlist löschen:** Eine eigene, sichtbare Aktion; die Hörspiele bleiben erhalten ([#77](https://github.com/basecore/Klangkiste-2.0/pull/77)).
+- **Wiedergabe:** Das zuletzt gespielte Hörspiel kehrt nach einem App-Neustart zurück ([#68](https://github.com/basecore/Klangkiste-2.0/pull/68)).
+- **Design-Editor:** Das Standard-Design ist vorgewählt ([#69](https://github.com/basecore/Klangkiste-2.0/pull/69)).
+
 <!-- Diese Galerie erst aktivieren, wenn die vier echten App-Screenshots im Repository liegen.
 ## App-Ansichten
 
@@ -47,7 +58,10 @@ Voraussetzungen: Android 8.0 (API 26) oder neuer; Zielversion Android 15 (API 35
 | Kinderplayer | Große, im Standarddesign bunte Bedienelemente, optionale Bibliothek und Würfel-Taste, wählbarer Hintergrund mit Farbpalette, Schlafansicht, Hintergrundwiedergabe und Wiederaufnahme des Hörfortschritts. Im Design-Editor lassen sich Tastenfarben und -formen, Schriftart, Textgröße und die Position der Elemente ändern. Die Designs „Prinzessin“ und „Ozean“ bringen eigene Hintergründe mit. |
 | Kinderbibliothek | Sammlungskacheln mit bis zu vier verschiedenen Covern und der Anzahl der Hörspiele. Eigene Übercover bleiben erhalten. Titel ohne Bereich bleiben sichtbar; „Alle Titel einzeln“ öffnet die flache Ansicht. |
 | NFC | Tags im Elternbereich einem Titel zuordnen und im Kindermodus zum Start oder Fortsetzen ans Handy halten. Optional stoppt die Wiedergabe beim Abnehmen; ein eigener Stopp-Tag ist ebenfalls möglich. Zuordnungen lassen sich löschen, und die App warnt bei schon vergebenen Tags. Die Zuordnung liegt in der App; der Tag enthält nicht das Hörspiel. |
-| Bibliothek | Dateien und Ordner mit Vorschau importieren, suchen, Titel nach Alter filtern und mehrere Titel auswählen. Audiodateien können verknüpft oder in den App-Speicher kopiert werden. Wiedergabelisten, CUE-Sprungmarken und lokale TeddyCloud-TAF-Dateien mit Kapitelmarken werden unterstützt. Gleichnamige Bilddateien haben beim Cover-Import Vorrang. Bei mehreren TAFs im selben Ordner erhalten TAFs ohne eigenes Bild kein anderes Ordnercover. Eingebettete JPEG- und PNG-Cover aus MP3-Dateien werden genutzt, sofern kein vorrangiges Cover vorliegt. |
+| Bibliothek | Dateien und Ordner mit Vorschau importieren, suchen, Titel nach Alter filtern und mehrere Titel auswählen. Audiodateien können verknüpft oder in den App-Speicher kopiert werden. Beim Ordnerimport lässt sich optional ein Bereich zuweisen. Wiedergabelisten, CUE-Sprungmarken und lokale TeddyCloud-TAF-Dateien mit Kapitelmarken werden unterstützt. Gleichnamige Bilddateien haben beim Cover-Import Vorrang. Bei mehreren TAFs im selben Ordner erhalten TAFs ohne eigenes Bild kein anderes Ordnercover. Eingebettete JPEG- und PNG-Cover aus MP3-Dateien werden genutzt, sofern kein vorrangiges Cover vorliegt. |
+| Playlists | Mehrere Hörspiele in fester Reihenfolge abspielen: Playlists erstellen und umbenennen, Titel hinzufügen, verschieben und entfernen, eine Startposition je Titel festlegen, einem NFC-Tag zuordnen und über „Playlist löschen…“ entfernen. Beim Löschen bleiben die Hörspiele erhalten. |
+| Bereiche | Hörspiele lassen sich Bereichen zuordnen, die im Kindermodus als Sammlungskacheln erscheinen: manuell für mehrere markierte Titel, beim Ordnerimport (optional mit Unterordnern) und über „Bereichsvorschläge prüfen“ für Titel mit gemeinsamem Serien- oder Titelnamen. Nichts wird ohne Bestätigung zugeordnet; vorhandene Bereiche bleiben erhalten. |
+| Bewegungssteuerung | Kippen und Anklopfen (links, rechts, oben, unten) steuern Spulen in 10- und 30-Sekunden-Sprüngen, Hörpause, Titelwechsel und Lautstärke. Die Belegung ist frei wählbar, die Aufstellung (Hoch- oder Querformat) einstellbar. Ein Testmodus zeigt Sprachansagen, Sensorwerte, Schwellen und einen 8-Sekunden-Verlauf; jeder Schritt hat einen richtungsabhängigen Signalton. |
 | Hörregeln | Eigene Einstellungskarte für Wiedergabefenster, Ruhezeiten und Tageslimits je Wochentag. Resthörzeit und Sperrhinweise im Kindermodus, Abblenddauer und globaler Altersfilter. Titel ohne Altersempfehlung bleiben erlaubt. Eigene Sprachansagen für Ruhezeit, aufgebrauchtes Hörzeitlimit und Gute Nacht lassen sich im Elternbereich aufnehmen, anhören, ersetzen und zurücksetzen. Die Ansage zur maximalen Lautstärke bleibt unverändert. |
 | Schlaf-Timer und Display | Timer nach Zeit oder Anzahl der Hörspiele; der Zeit-Timer blendet die Wiedergabe in den letzten 20 Sekunden aus. Displayoptionen und standardmäßig aktive Stromsparansicht beim Umdrehen. |
 | Elternbereich | Einmaliger Hinweis zur Rückkehr aus dem Kindermodus und eine optionale vierstellige PIN mit Wartezeiten nach Fehlversuchen. Dazu zurücksetzbare Nutzungsstatistik, optionale Lautstärkeangleichung für Hörbücher, Lautstärkebegrenzung und Testton, Prüfung auf eine deutsche Vorlesestimme und Android-App-Pinning. |
@@ -80,6 +94,19 @@ Unter **Elternbereich → Einstellungen → Kindermodus & Bibliothek** lässt si
 5. Für die Rückkehr fünfmal oben rechts tippen und, falls aktiviert, die PIN eingeben.
 
 Lokale Audiodateien lassen sich offline abspielen. Verknüpfte Dateien müssen für die App erreichbar bleiben. Ein JSON-Backup ersetzt keine Sicherung der Audiodateien.
+
+## Offene Aufgaben (GitHub-Issues)
+
+Diese Punkte sind als [Issues](https://github.com/basecore/Klangkiste-2.0/issues) erfasst und noch nicht umgesetzt (Stand 17. Dezember 2026):
+
+| Issue | Thema |
+| --- | --- |
+| [#76](https://github.com/basecore/Klangkiste-2.0/issues/76) | Doppelte Hörbücher beim Import erkennen und nicht erneut importieren |
+| [#74](https://github.com/basecore/Klangkiste-2.0/issues/74) | Das Display soll beim Testen der Bewegungssteuerung eingeschaltet bleiben |
+| [#72](https://github.com/basecore/Klangkiste-2.0/issues/72) | Das Display bleibt bei eingeschalteten Kipp-Bewegungen nicht zuverlässig schwarz, wenn das Handy fast flach auf dem Display liegt |
+| [#70](https://github.com/basecore/Klangkiste-2.0/issues/70) | Die Symbole oben im Kinderplayer-Design liegen nicht exakt wie im echten Kinderplayer |
+| [#64](https://github.com/basecore/Klangkiste-2.0/issues/64) | Optionale Favoriten-Playlist mit den zehn am häufigsten gespielten Hörbüchern, ein- und ausschaltbar |
+| [#51](https://github.com/basecore/Klangkiste-2.0/issues/51) | Hörbuch per NFC-Tag starten oder fortsetzen, auch bei gesperrtem Handy und ausgeschaltetem Display (als Option) |
 
 ## Roadmap: Umgesetzt und geplant
 
@@ -115,10 +142,19 @@ Der Editor unter **Elternbereich → Einstellungen → Kinderplayer-Design** zei
 
 Lokal vorliegende TeddyCloud-TAF-Dateien lassen sich mit Kapitelmarken importieren ([PR #54](https://github.com/basecore/Klangkiste-2.0/pull/54)). Beim Ordnerimport sind mehrere TAFs getrennte Titel: Zu `geschichte.taf` passt zum Beispiel `geschichte.jpg`; eine andere TAF ohne eigenes Cover übernimmt dieses Bild nicht ([PR #63](https://github.com/basecore/Klangkiste-2.0/pull/63)). Der lokale Import ist keine direkte TeddyCloud-Verbindung.
 
+### Umgesetzt: Bewegungssteuerung
+
+Kippen und Anklopfen steuern Spulen, Hörpause, Titelwechsel und Lautstärke; ein Testmodus zeigt Sensorwerte, Schwellen und einen 8-Sekunden-Verlauf. Die Einstellungen liegen in SharedPreferences, es gibt keine Datenbankänderung. Die Funktion ist mit [PR #71](https://github.com/basecore/Klangkiste-2.0/pull/71) in `main` übernommen und für **v2.0.0-preview.11** vorgesehen.
+
+### Umgesetzt: Bereiche und Playlists
+
+Beim Ordnerimport lässt sich optional ein Bereich zuweisen ([PR #77](https://github.com/basecore/Klangkiste-2.0/pull/77)); „Bereichsvorschläge prüfen“ schlägt Bereiche für Titel mit gemeinsamem Serien- oder Titelnamen vor ([PR #78](https://github.com/basecore/Klangkiste-2.0/pull/78)). „Playlist löschen…“ ist eine eigene, sichtbare Aktion. Beides ist für **v2.0.0-preview.11** vorgesehen.
+
 Die folgenden Ideen sind noch nicht umgesetzt. Reihenfolge und Machbarkeit sind offen; externe Integrationen hängen von kompatibler Hardware, verfügbaren Schnittstellen und den jeweiligen Nutzungsbedingungen ab.
 
 ### Wiedergabe, NFC und Erweiterungen
 
+- **Bereichsvorschläge aus MP3-Tags:** Album und Interpret aus den Audiodateien lesen und daraus zusätzliche Bereichsvorschläge ableiten. Bisher nutzen die Vorschläge nur Titelnamen.
 - **TeddyCloud-Anbindung als Toniebox-Alternative:** KlangKiste mit einer eigenen TeddyCloud-Instanz verbinden und Figuren-Zuordnungen synchronisieren. Wunschablauf: Eine kompatible, entsperrte Toniefigur an die NFC-Stelle des Smartphones halten oder dort aufsetzen. KlangKiste erkennt die Figur und spielt automatisch den in TeddyCloud zugeordneten Inhalt ab. Welche Figuren und Smartphones funktionieren und ob eine direkte Anbindung an die offizielle Toniecloud möglich ist, muss separat geprüft werden.
 - **Offene Plugin-Schnittstelle:** Eine dokumentierte API, damit die Community Erweiterungen unabhängig von KlangKiste entwickeln und bereitstellen kann. Denkbare Beispiele sind NAS-Bibliotheken im Heimnetz, Spotify, YouTube und Mediatheken wie die ARD Mediathek. Bei Streamingdiensten nur erlaubte Wiedergabewege vorsehen; Spotify-Downloads für die Offline-Bibliothek sind nicht geplant.
 
