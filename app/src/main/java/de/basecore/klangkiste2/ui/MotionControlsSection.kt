@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import de.basecore.klangkiste2.core.FaceDownMode
 import de.basecore.klangkiste2.core.MotionAction
@@ -26,6 +27,12 @@ fun MotionControlsSection() {
     val last by MotionControls.lastDetected.collectAsState()
     val debug by MotionControls.debug.collectAsState()
     DisposableEffect(Unit) { onDispose { MotionControls.setTestActive(false) } }
+    val hostView = LocalView.current
+    DisposableEffect(hostView, testing) {
+        val previous = hostView.keepScreenOn
+        if (testing) hostView.keepScreenOn = true
+        onDispose { hostView.keepScreenOn = previous }
+    }
 
     MotionSwitch(
         "Bewegungs-Controls im Kindermodus",
@@ -94,7 +101,7 @@ fun MotionControlsSection() {
         Text(if (testing) "Testmodus beenden" else "Testmodus starten")
     }
     if (testing) {
-        MotionNote("Test aktiv: Kippen oder Anklopfen spielt nur die passende Ansage ab. Das Hörbuch wird nicht verändert.")
+        MotionNote("Test aktiv: Kippen oder Anklopfen spielt nur die passende Ansage ab. Das Hörbuch wird nicht verändert. Das Display bleibt währenddessen an.")
         Text(last.ifBlank { "Noch keine Bewegung erkannt." }, style = MaterialTheme.typography.bodyMedium)
         SensorPanel(debug)
         debug?.let { MotionTraceCharts(it) }
