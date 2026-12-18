@@ -22,5 +22,6 @@ data class ImportCandidate(
     val selected: Boolean = true,
     val sourceFolderName: String? = null,
     val fromFolderRoot: Boolean = false,
-    val importAreaTag: String? = null
+    val importAreaTag: String? = null,
+    val isDuplicate: Boolean = false
 )
