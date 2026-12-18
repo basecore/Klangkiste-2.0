@@ -11,6 +11,7 @@ import de.basecore.klangkiste2.core.CueParser
 import de.basecore.klangkiste2.core.TafReader
 import de.basecore.klangkiste2.core.CoverImage
 import de.basecore.klangkiste2.core.CoverMatcher
+import de.basecore.klangkiste2.core.DuplicateDetector
 import de.basecore.klangkiste2.core.ErrorMessages
 import de.basecore.klangkiste2.core.ErrorReport
 import de.basecore.klangkiste2.data.*
@@ -66,7 +67,8 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
    ImportCandidate(title=title,audioFiles=ordered,cover=cover,cue=cue,description=old?.description?:"",ageRecommendation=old?.age,genre=old?.genre?:"Hörspiel",runtimeMinutes=old?.runtime,tags=old?.tags?:emptyList(),expectedAudioNames=ordered.map{it.name},coverFileName=cover?.name,legacyTagId=old?.tagId,
     sourceFolderName=folderName,fromFolderRoot=parent.isBlank())
   }
-  message("${_candidates.value.size} Importkandidaten gefunden.")
+  val dup=runCatching{markDuplicates()}.getOrDefault(0)
+  message("${_candidates.value.size} Importkandidaten gefunden"+(if(dup>0)", davon $dup bereits importiert (abgewählt)." else "."))
  }}
 
  fun scanSelectedFiles(uris:List<Uri>){scope.launch{
@@ -81,15 +83,18 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
    val old=metadata?.tracks?.firstOrNull{it.name.equals(base,true)}
    ImportCandidate(title=old?.name?:base.replace('_',' '),audioFiles=group,cover=cover,cue=cue,description=old?.description?:"",ageRecommendation=old?.age,genre=old?.genre?:"Hörspiel",runtimeMinutes=old?.runtime,tags=old?.tags?:emptyList(),expectedAudioNames=group.map{it.name},coverFileName=cover?.name,legacyTagId=old?.tagId)
   }
-  message("${_candidates.value.size} Audioeinträge zur Vorschau bereit.")
+  val dup=runCatching{markDuplicates()}.getOrDefault(0)
+  message("${_candidates.value.size} Audioeinträge zur Vorschau bereit"+(if(dup>0)", davon $dup bereits importiert (abgewählt)." else "."))
  }}
 
  fun importCandidates(selected:List<ImportCandidate>,copyToManaged:Boolean){scope.launch{
   if(selected.isEmpty()){message("Nichts ausgewählt. Hake mindestens einen Titel an.");return@launch}
+  val (fresh,skipped)=runCatching{splitDuplicates(selected)}.getOrDefault(selected to 0)
+  if(fresh.isEmpty()){_candidates.value=emptyList();message("Alle $skipped ausgewählten Titel sind bereits importiert. Nichts importiert.");return@launch}
   runCatching{
    var count=0
-   selected.forEachIndexed{index,c->
-    message("Importiere ${index+1}/${selected.size}: ${c.title}")
+   fresh.forEachIndexed{index,c->
+    message("Importiere ${index+1}/${fresh.size}: ${c.title}")
     val id=c.legacyTagId?.takeIf{it.isNotBlank()}?:UUID.randomUUID().toString()
     val taf = c.audioFiles.filter { it.name.endsWith(".taf", true) }
     require(taf.isEmpty() || c.audioFiles.size == 1) { "TAF-Dateien bitte einzeln importieren, damit die Kapitel eindeutig bleiben." }
@@ -129,7 +134,7 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
     }
     count++
    }
-   _candidates.value=emptyList();message("$count Hörspiele importiert.")
+   _candidates.value=emptyList();message(if(skipped>0)"$count Hörspiele importiert, $skipped Duplikate übersprungen." else "$count Hörspiele importiert.")
   }.onFailure{onError(ErrorMessages.importFailed(it.message?:"Unbekannter Fehler"))}
  }}
 
@@ -199,6 +204,25 @@ class ImportCoordinator(context:Context,private val db:KlangKisteDatabase,privat
    message("$count Beispiel-Hörspiele lokal installiert.")
   }.onFailure{onError(ErrorMessages.importFailed("Online-Beispiele: ${it.message}. Prüfe die Internetverbindung."))}
  }}
+
+ private suspend fun knownTracks():List<DuplicateDetector.Known> = db.trackDao().getAll().mapNotNull{t->
+  val parts=db.audioPartDao().getForTrack(t.id)
+  if(parts.isEmpty())null else DuplicateDetector.Known(t.id,t.title,parts.map{it.displayName},parts.map{it.uriString})
+ }
+ private fun ImportCandidate.toDup()=DuplicateDetector.Candidate(title,audioFiles.map{it.name}.ifEmpty{expectedAudioNames},audioFiles.map{it.uriString})
+ private suspend fun markDuplicates():Int{
+  val known=knownTracks();val list=_candidates.value
+  val repeated=DuplicateDetector.repeatedIndices(list.map{it.toDup()})
+  var n=0
+  _candidates.value=list.mapIndexed{i,c->if(i in repeated||DuplicateDetector.findExisting(c.toDup(),known)!=null){n++;c.copy(selected=false,isDuplicate=true)}else c}
+  return n
+ }
+ private suspend fun splitDuplicates(list:List<ImportCandidate>):Pair<List<ImportCandidate>,Int>{
+  val known=knownTracks()
+  val repeated=DuplicateDetector.repeatedIndices(list.map{it.toDup()})
+  val fresh=list.filterIndexed{i,c->i !in repeated&&DuplicateDetector.findExisting(c.toDup(),known)==null}
+  return fresh to (list.size-fresh.size)
+ }
 
  private suspend fun findSiblingCover(doc:PickedDocument,base:String):PickedDocument?=withContext(Dispatchers.IO){
   runCatching{
